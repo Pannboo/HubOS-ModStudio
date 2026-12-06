@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101827">
+    <title>HubOS Mod Studio</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="top">
+        <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">H</span> HubOS Mod Studio</a>
+        <div class="top-actions">
+          <button id="save" class="secondary" type="button" disabled>Save project</button>
+          <button id="export" class="primary" type="button" disabled>Export package</button>
+        </div>
+      </header>
+      <div class="workspace">
+        <aside class="sidebar" aria-label="Projects">
+          <h2>Projects</h2>
+          <div class="create-buttons">
+            <button id="new-player" type="button">+ New Navi</button>
+            <button id="new-card" type="button">+ New chip</button>
+          </div>
+          <button id="starters" class="text-button" type="button">Starter projects</button>
+          <button id="open" class="text-button" type="button">Open project file</button>
+          <input id="project-file" hidden type="file" accept=".json,application/json">
+          <div id="project-list"></div>
+          <a class="docs-link" href="https://docs.hubos.dev/client/getting-started" target="_blank" rel="noreferrer">HubOS modding guide ↗</a>
+        </aside>
+        <main id="main"></main>
+        <aside id="preview" class="preview" aria-label="Preview" hidden></aside>
+      </div>
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+    </div>
+    <script type="module" src="/src/app.js"></script>
+  </body>
+</html>

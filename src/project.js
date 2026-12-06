@@ -1,0 +1,236 @@
+import { strToU8, zipSync } from 'fflate';
+import { animationIssues, animationTemplate, parseAnimation } from './animation.js';
+import { generateLua, presets } from './lua.js';
+import { formPortraitName, inspectNaviMoves, needsPulse, normalizeNaviMoves } from './navi-moves.js';
+
+export const elements = ['none', 'fire', 'aqua', 'elec', 'wood', 'sword', 'wind', 'cursor', 'summon', 'plus', 'break'];
+export const classes = ['standard', 'mega', 'giga', 'dark', 'recipe'];
+export const hitFlags = ['Flinch', 'Flash', 'PierceGuard', 'PierceGround', 'PierceInvis', 'Impact'];
+export const maxAssetBytes = 4 * 1024 * 1024;
+export const maxProjectBytes = 64 * 1024 * 1024;
+export const pngPrefix = 'data:image/png;base64,';
+
+export const playerAssets = [
+  { key: 'battle', label: 'Battle sprite sheet', animated: true, help: 'Use a single pose or pair a sprite sheet with its .animation file.' },
+  { key: 'overworld', label: 'Overworld sprite sheet', animated: true, help: 'Used while walking around Hubs.' },
+  { key: 'mug', label: 'Dialogue mugshot', animated: true, help: 'Used for talking and idle portraits.' },
+  { key: 'preview', label: 'Navi selection art', help: 'Shown on the Navi selection screen.' },
+  { key: 'emblem', label: 'Emblem (optional)', help: 'A small symbol for your Navi.' },
+];
+
+export const cardAssets = [
+  { key: 'icon', label: 'Chip icon', help: 'A 14 × 14 pixel PNG for the folder and battle UI.' },
+  { key: 'preview', label: 'Chip artwork', help: 'Shown when inspecting the chip.' },
+];
+
+const idPattern = /^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9][A-Za-z0-9_-]*)*$/;
+const reservedFile = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+const list = (source) => [...new Set(source.split(/[\s,]+/).filter(Boolean))];
+
+export function newProject(kind, key) {
+  return {
+    version: 1, kind, key, name: '', id: '', longName: '', description: '', longDescription: '',
+    element: 'none', assets: {}, animations: {}, lua: '', customLua: false, libraries: '',
+    ...(kind === 'player' ? {
+      health: 100, height: 34, buster: 1, charge: 10, mega: 0, giga: 0, dark: 0, deck: 0, moves: {}, forms: [],
+    } : {
+      preset: 'shot', damage: 30, recover: 50, codes: 'A, B, C', cardClass: 'standard',
+      limit: 5, secondaryElement: 'none', flags: [], timeFreeze: false,
+    }),
+  };
+}
+
+export function readPng(data) {
+  if (typeof data !== 'string' || !data.startsWith(pngPrefix) ||
+      data.length > pngPrefix.length + Math.ceil(maxAssetBytes / 3) * 4) {
+    throw new Error('Choose a PNG smaller than 4 MiB.');
+  }
+  const raw = atob(data.slice(pngPrefix.length));
+  if (raw.slice(0, 8) !== '\x89PNG\r\n\x1a\n' || raw.slice(12, 16) !== 'IHDR' || raw.length < 33 || raw.length > maxAssetBytes) {
+    throw new Error('Choose a valid PNG smaller than 4 MiB.');
+  }
+  const bytes = Uint8Array.from(raw, (char) => char.charCodeAt(0));
+  const header = new DataView(bytes.buffer);
+  const width = header.getUint32(16);
+  const height = header.getUint32(20);
+  if (!width || !height || width > 2048 || height > 2048) throw new Error('PNG dimensions must be between 1 and 2048 pixels.');
+  return { bytes, width, height };
+}
+
+export function getAnimation(project, slot, dimensions) {
+  return project.animations[slot] ?? animationTemplate(slot, dimensions.width, dimensions.height);
+}
+
+export function shapeProject(input, key) {
+  if (input?.version !== 1 || !['player', 'card'].includes(input.kind)) throw new Error('Choose a Mod Studio project saved by this version.');
+  const project = newProject(input.kind, key);
+  for (const [field, fallback] of Object.entries(project)) {
+    if (['kind', 'version', 'key', 'assets', 'animations', 'flags', 'moves', 'forms'].includes(field)) continue;
+    if (typeof fallback === 'number' && (input[field] === null || Number.isFinite(input[field]))) {
+      project[field] = input[field];
+    } else if (typeof input[field] === typeof fallback) {
+      project[field] = input[field];
+    }
+  }
+  if (project.kind === 'card' && Array.isArray(input.flags)) {
+    project.flags = input.flags.filter((flag) => hitFlags.includes(flag));
+  }
+  for (const slot of project.kind === 'player' ? playerAssets : cardAssets) {
+    const asset = input.assets?.[slot.key];
+    if (asset) {
+      readPng(asset.data);
+      project.assets[slot.key] = { data: asset.data, name: typeof asset.name === 'string' ? asset.name : slot.key + '.png' };
+    }
+    const animation = input.animations?.[slot.key];
+    if (slot.animated && typeof animation === 'string' && animation.length <= 1024 * 1024) {
+      project.animations[slot.key] = animation;
+    }
+  }
+  if (project.kind === 'player') Object.assign(project, normalizeNaviMoves(input, readPng));
+  return project;
+}
+
+export function inspect(project) {
+  const errors = [];
+  const warnings = [];
+  const assets = {};
+  const animations = {};
+  const player = project.kind === 'player';
+  const add = (label, text) => errors.push(label + ' · ' + text);
+  const number = (key, label, min, max) => {
+    if (!Number.isInteger(project[key]) || project[key] < min || project[key] > max) {
+      add(label, 'Enter a whole number from ' + min + ' to ' + max + '.');
+    }
+  };
+
+  if (!project.name.trim()) add('Display name', 'Enter a name.');
+  if (!idPattern.test(project.id) || project.id.length > 100 || reservedFile.test(project.id)) {
+    add('Package ID', 'Use a unique ID such as yourname.' + (player ? 'player.nova' : 'card.nova') + '.');
+  }
+  if (!elements.includes(project.element)) add('Element', 'Choose an element.');
+  if (player) {
+    number('health', 'Starting HP', 1, 9999);
+    number('height', 'Battle height', 1, 2048);
+    number('buster', 'Buster multiplier', 1, 200);
+    number('charge', 'Charge multiplier', 1, 200);
+    for (const key of ['mega', 'giga', 'dark', 'deck']) number(key, key + ' limit boost', -128, 127);
+  } else {
+    if (!Object.hasOwn(presets, project.preset)) add('Behaviour', 'Choose a preset.');
+    if (project.preset === 'heal' || project.customLua) number('recover', 'Recovery', project.customLua ? 0 : 1, 9999);
+    if (project.preset !== 'heal' || project.customLua) number('damage', 'Damage', 0, 9999);
+    number('limit', 'Folder limit', 1, 30);
+    if (!elements.includes(project.secondaryElement)) add('Secondary element', 'Choose an element.');
+    if (!classes.includes(project.cardClass)) add('Chip class', 'Choose a chip class.');
+    if (!list(project.codes).length || list(project.codes).some((code) => !/^[A-Z*]$/.test(code))) {
+      add('Chip codes', 'Enter letters A–Z or *, separated by commas.');
+    }
+  }
+
+  for (const slot of player ? playerAssets : cardAssets) {
+    const asset = project.assets[slot.key];
+    if (!asset) {
+      if (slot.key !== 'emblem') add(slot.label, 'Import a PNG.');
+      continue;
+    }
+    try {
+      const png = readPng(asset.data);
+      assets[slot.key] = png;
+      if (!player && slot.key === 'icon' && (png.width !== 14 || png.height !== 14)) {
+        add(slot.label, 'Use a 14 × 14 pixel PNG.');
+      }
+      if (slot.animated) {
+        const text = getAnimation(project, slot.key, png);
+        const result = animationIssues(slot.key, parseAnimation(text), png.width, png.height);
+        animations[slot.key] = text;
+        for (const message of result.errors) add(slot.label, message);
+        for (const message of result.warnings) warnings.push(slot.label + ' · ' + message);
+      }
+    } catch (error) {
+      add(slot.label, error.message);
+    }
+  }
+
+  if (project.customLua) {
+    const entry = player ? 'player_init' : 'card_init';
+    const entryPattern = new RegExp('\\bfunction\\s+' + entry + '\\s*\\(|\\b' + entry + '\\s*=\\s*function\\s*\\(');
+    if (!entryPattern.test(project.lua)) add('Custom Lua', 'Define a global ' + entry + ' function.');
+    if (list(project.libraries).some((id) => !/^[A-Za-z0-9_@.#-]+$/.test(id))) {
+      add('Library IDs', 'Use a comma-separated list of HubOS package IDs.');
+    }
+  }
+  const extraFiles = {};
+  if (player) {
+    const guided = inspectNaviMoves(project, animations.battle, assets.battle);
+    errors.push(...guided.errors);
+    warnings.push(...guided.warnings);
+    for (const [filename, text] of Object.entries(guided.files)) extraFiles[filename] = strToU8(text);
+    for (const [index, form] of (project.forms ?? []).entries()) {
+      try {
+        extraFiles[formPortraitName(index)] = readPng(form.portrait?.data ?? defaultFormPortrait).bytes;
+      } catch (error) {
+        add('Form ' + (index + 1) + ' portrait', error.message);
+      }
+    }
+  }
+  return { errors, warnings, assets, animations, extraFiles };
+}
+
+function tomlValue(value) {
+  if (Array.isArray(value)) return '[' + value.map(tomlValue).join(', ') + ']';
+  if (typeof value !== 'string') return String(value);
+  return JSON.stringify(value.toWellFormed()).replace(/\x7f/g, '\\u007F');
+}
+
+export function packageManifest(project) {
+  const player = project.kind === 'player';
+  const pkg = {
+    category: project.kind, id: project.id, name: project.name.trim(),
+    ...(project.longName.trim() && { long_name: project.longName.trim() }),
+    description: project.description, long_description: project.longDescription,
+    element: project.element, preview_texture_path: 'preview.png',
+  };
+
+  Object.assign(pkg, player ? {
+    health: project.health, mega_boost: project.mega, giga_boost: project.giga,
+    dark_boost: project.dark, deck_boost: project.deck,
+    overworld_texture_path: 'overworld.png', overworld_animation_path: 'overworld.animation',
+    mugshot_texture_path: 'mug.png', mugshot_animation_path: 'mug.animation',
+    ...(project.assets.emblem && { emblem_texture_path: 'emblem.png' }),
+  } : {
+    icon_texture_path: 'icon.png', codes: list(project.codes), card_class: project.cardClass,
+    limit: project.limit, secondary_element: project.secondaryElement,
+    damage: !project.customLua && project.preset === 'heal' ? 0 : project.damage,
+    recover: !project.customLua && project.preset !== 'heal' ? 0 : project.recover,
+    hit_flags: !project.customLua && project.preset === 'heal' ? [] : project.flags,
+    time_freeze: project.timeFreeze,
+  });
+
+  const lines = Object.entries(pkg).map(([key, value]) => key + ' = ' + tomlValue(value));
+  const libraries = project.customLua ? list(project.libraries) : [];
+  if (libraries.length) lines.push('', '[dependencies]', 'libraries = ' + tomlValue(libraries));
+  return '[package]\n' + lines.join('\n') + '\n';
+}
+
+export function entryLua(project) {
+  return project.customLua ? project.lua : generateLua(project);
+}
+
+export function buildPackage(project, validated = inspect(project)) {
+  if (validated.errors.length) throw new Error(validated.errors.join('\n'));
+  const files = {
+    'package.toml': strToU8(packageManifest(project)),
+    'entry.lua': strToU8(entryLua(project)),
+    ...validated.extraFiles,
+  };
+  for (const [slot, png] of Object.entries(validated.assets)) files[slot + '.png'] = png.bytes;
+  for (const [slot, text] of Object.entries(validated.animations)) files[slot + '.animation'] = strToU8(text);
+  if ((project.kind === 'card' && project.preset === 'shot') || (project.kind === 'player' && needsPulse(project))) files['pulse.png'] = readPng(pulse).bytes;
+  return zipSync(files, { level: 6 });
+}
+
+export function installPath(project) {
+  return 'mods/' + (project.kind === 'player' ? 'players/' : 'cards/') + (project.id || 'your.package.id') + '/';
+}
+
+const pulse = pngPrefix + 'iVBORw0KGgoAAAANSUhEUgAAAAkAAAAFCAYAAACXU8ZrAAAAKklEQVR4nGNggALlnlOXkDEDOoBJRD3+/x8ZwxVjkwRhEMBQiNckYtwEAPsZVefRMFoEAAAAAElFTkSuQmCC';
+const defaultFormPortrait = pngPrefix + 'iVBORw0KGgoAAAANSUhEUgAAAEgAAAAQCAYAAAC1MDndAAAAR0lEQVR4nO3U0QnAIAxAQTfuxm7QGSwKhVgq5K8F7yDgZ3gQSwFgOOrZ+ny9xy/dcUR68YwiUhBjrN5bEyjBiSX4pBPEAZhdha1nIQ5dT5QAAAAASUVORK5CYII=';

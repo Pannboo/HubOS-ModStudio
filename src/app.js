@@ -1,0 +1,723 @@
+import kestrelExample from '../examples/lumen-kestrel.hubos.json';
+import './style.css';
+import { prepareFormPortraits } from './form-portraits.js';
+import { acceptedImages, importRaster } from './image-import.js';
+import { renderNaviMoves } from './moves-editor.js';
+import { openSpriteWorkshop } from './sprite-workshop.js';
+import { button, element } from './ui.js';
+import { animationTemplate, parseAnimation } from './animation.js';
+import { generateLua, presets } from './lua.js';
+import { luaSyntaxError } from './lua-compiler.js';
+import {
+  buildPackage, cardAssets, classes, elements, entryLua, getAnimation, hitFlags,
+  inspect, installPath, maxProjectBytes, newProject, packageManifest,
+  playerAssets, readPng, shapeProject,
+} from './project.js';
+import { applyStarter, decodeImage, download, downloadImage } from './starter.js';
+import { savedProjects, saveProject } from './storage.js';
+
+const byId = (id) => document.getElementById(id);
+const main = byId('main');
+const preview = byId('preview');
+const tabs = { details: 'Details', artwork: 'Artwork', moves: 'Moves & forms', lua: 'Lua', check: 'Review & export' };
+let project;
+let draftChanged = false;
+let activeTab = 'details';
+let activeSlot;
+let focusCheck = false;
+let selectedState;
+let paused = false;
+let previewRun = 0;
+let noticeTimer;
+let revision = 0;
+let syntaxMessage = '';
+
+function announce(message, isError = false) {
+  const notice = byId('notice');
+  notice.textContent = message;
+  notice.dataset.error = String(isError);
+  notice.hidden = false;
+  clearTimeout(noticeTimer);
+  if (!isError) noticeTimer = setTimeout(() => { notice.hidden = true; }, 4800);
+}
+
+function reportFailure(error) {
+  announce(error.message || String(error), true);
+}
+
+function canLeave() {
+  return !draftChanged || confirm('Leave this project without saving your latest changes?');
+}
+
+function touch() {
+  revision++;
+  syntaxMessage = '';
+  draftChanged = true;
+  const title = byId('project-name');
+  if (title) title.textContent = project.name.trim() || (project.kind === 'player' ? 'Untitled Navi' : 'Untitled chip');
+  const status = byId('project-status');
+  if (status) status.textContent = 'Unsaved changes';
+}
+
+async function refreshProjects() {
+  const items = (await savedProjects()).sort((a, b) => b.savedAt - a.savedAt);
+  const container = byId('project-list');
+  container.replaceChildren(element('h3', 'Saved on this device'));
+  if (!items.length) container.append(element('p', 'Saved projects will appear here.', 'muted'));
+  for (const item of items) {
+    const open = button(item.name.trim() || (item.kind === 'player' ? 'Untitled Navi' : 'Untitled chip'), () => {
+      if (item.key !== project?.key && canLeave()) showProject(shapeProject(item, item.key), true);
+    }, 'saved-project');
+    open.append(element('span', item.kind === 'player' ? 'Navi' : 'Chip'));
+    if (item.key === project?.key) open.setAttribute('aria-current', 'true');
+    container.append(open);
+  }
+  return items;
+}
+
+function showProject(next, saved = false) {
+  project = next;
+  draftChanged = !saved;
+  activeTab = 'details';
+  activeSlot = next.kind === 'player' ? 'battle' : 'preview';
+  selectedState = undefined;
+  paused = false;
+  syntaxMessage = '';
+  revision++;
+  render();
+  refreshProjects().catch(reportFailure);
+}
+
+function createProject(kind, starter) {
+  if (!canLeave()) return;
+  const next = newProject(kind, crypto.randomUUID());
+  showProject(starter ? applyStarter(next) : next);
+}
+
+function renderWelcome() {
+  main.replaceChildren();
+  const welcome = element('section', undefined, 'welcome');
+  welcome.append(
+    element('h1', 'Create a Navi or battle chip'),
+    element('p', 'Start with working example art and settings, or bring your own sprites to a blank project.', 'muted'),
+  );
+  const choices = element('div', undefined, 'choices');
+  for (const [kind, label, text] of [
+    ['player', 'Navi', 'Create a playable character with battle sprites, a mugshot and a buster.'],
+    ['card', 'Chip', 'Make a battle chip with your own artwork, stats and an attack or recovery effect.'],
+  ]) {
+    const card = element('article', undefined, 'panel');
+    card.append(
+      element('h2', label),
+      element('p', text, 'muted'),
+      button('Try a ' + label + ' starter', () => createProject(kind, true), 'primary'),
+      button('Start blank', () => createProject(kind, false), 'text-button'),
+    );
+    choices.append(card);
+  }
+  const example = element('article', undefined, 'panel example-project');
+  const art = element('img');
+  art.src = kestrelExample.assets.preview.data;
+  art.alt = 'Pixel art portrait of Kestrel in teal flight armour';
+  const info = element('div');
+  info.append(
+    element('h2', 'Lumen Kestrel'),
+    element('p', 'Open a finished Navi to see how its sprite frames, three battle moves and Solar Mantle form fit together.', 'muted'),
+    button('Open Kestrel example', () => {
+      if (canLeave()) showProject(shapeProject(kestrelExample, crypto.randomUUID()));
+    }, 'primary'),
+  );
+  example.append(art, info);
+  welcome.append(example, choices);
+  main.append(welcome);
+}
+
+function render() {
+  byId('export').disabled = !project;
+  byId('save').disabled = !project;
+  if (!project) {
+    preview.hidden = true;
+    renderWelcome();
+    return;
+  }
+
+  const heading = element('div', undefined, 'project-heading');
+  const category = element('span', project.kind === 'player' ? 'Navi project' : 'Chip project', 'category');
+  const name = element('h1', project.name.trim() || (project.kind === 'player' ? 'Untitled Navi' : 'Untitled chip'));
+  name.id = 'project-name';
+  const status = element('p', draftChanged ? 'Unsaved changes' : 'Saved on this device', 'muted');
+  status.id = 'project-status';
+  heading.append(category, name, status);
+
+  const nav = element('nav', undefined, 'tabs');
+  nav.setAttribute('aria-label', 'Project setup');
+  for (const [key, label] of Object.entries(tabs)) {
+    if (key === 'moves' && project.kind !== 'player') continue;
+    const tab = button(label, () => switchTab(key));
+    if (key === activeTab) tab.setAttribute('aria-current', 'step');
+    nav.append(tab);
+  }
+  const content = element('section', undefined, 'panel editor');
+  content.id = 'editor';
+  main.replaceChildren(heading, nav, content);
+  renderContent();
+  renderPreview();
+  if (focusCheck) {
+    focusCheck = false;
+    content.tabIndex = -1;
+    content.focus();
+  }
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  render();
+  main.querySelector('[aria-current="step"]')?.focus();
+}
+
+function renderContent() {
+  const content = byId('editor');
+  content.replaceChildren();
+  const renderers = { details: renderDetails, artwork: renderArtwork, moves: renderMoves, lua: renderLua, check: renderCheck };
+  renderers[activeTab](content);
+}
+
+function field(key, label, options = {}) {
+  const wrapper = element('label', undefined, 'field');
+  const title = element('span', label, 'field-name');
+  let input;
+  if (options.choices) {
+    input = element('select');
+    for (const item of options.choices) {
+      const [value, text] = Array.isArray(item) ? item : [item, item[0].toUpperCase() + item.slice(1)];
+      const option = element('option', text);
+      option.value = value;
+      input.append(option);
+    }
+  } else {
+    input = element(options.multiline ? 'textarea' : 'input');
+    if (input.tagName === 'INPUT') input.type = options.type ?? 'text';
+    if (options.maxLength) input.maxLength = options.maxLength;
+    if (options.min !== undefined) input.min = options.min;
+    if (options.max !== undefined) input.max = options.max;
+    if (options.placeholder) input.placeholder = options.placeholder;
+  }
+  input.name = key;
+  input.value = project[key] ?? '';
+  wrapper.append(title, input);
+  if (options.help) {
+    const help = element('small', options.help);
+    help.id = key + '-help';
+    input.setAttribute('aria-describedby', help.id);
+    wrapper.append(help);
+  }
+  input.addEventListener('input', () => {
+    project[key] = options.type === 'number' ? (input.value === '' ? null : input.valueAsNumber) : input.value;
+    touch();
+    if (options.refresh) {
+      renderContent();
+      byId('editor').querySelector('[name="' + key + '"]')?.focus();
+    }
+  });
+  return wrapper;
+}
+
+function checkbox(label, checked, apply) {
+  const wrapper = element('label', undefined, 'checkbox');
+  const input = element('input');
+  input.type = 'checkbox';
+  input.checked = checked;
+  input.addEventListener('change', () => { apply(input.checked); touch(); });
+  wrapper.append(input, element('span', label));
+  return wrapper;
+}
+
+function grid(...fields) {
+  const row = element('div', undefined, 'field-grid');
+  row.append(...fields);
+  return row;
+}
+
+function numberField(key, label, min, max, help) {
+  return field(key, label, { type: 'number', min, max, help });
+}
+
+function renderDetails(content) {
+  const player = project.kind === 'player';
+  content.append(
+    element('h2', 'Identity'),
+    grid(
+      field('name', 'Display name', { maxLength: 40, placeholder: player ? 'Circuit' : 'Pulse' }),
+      field('id', 'Package ID', { maxLength: 100, placeholder: 'yourname.' + project.kind + '.name', help: 'Use a unique ID so HubOS can tell your mod apart from others.' }),
+      field('longName', 'Full name (optional)', { maxLength: 100, help: 'Used in search.' }),
+      field('element', 'Element', { choices: elements }),
+    ),
+    field('description', 'Short description', { maxLength: 180, multiline: true, help: 'Shown in the package preview.' }),
+    field('longDescription', 'Long description (optional)', { maxLength: 1200, multiline: true }),
+    element('h2', player ? 'Navi stats' : 'Chip stats', 'section-heading'),
+  );
+
+  if (player) {
+    content.append(grid(
+      numberField('health', 'Starting HP', 1, 9999),
+      numberField('height', 'Battle height (pixels)', 1, 2048, 'Sets where some effects appear on the sprite.'),
+      numberField('buster', 'Buster damage multiplier', 1, 200),
+      numberField('charge', 'Charged shot multiplier', 1, 200),
+    ));
+    const bonuses = element('details');
+    bonuses.append(element('summary', 'Folder and chip limit bonuses'), grid(
+      numberField('mega', 'Mega chip bonus', -128, 127),
+      numberField('giga', 'Giga chip bonus', -128, 127),
+      numberField('dark', 'Dark chip bonus', -128, 127),
+      numberField('deck', 'Folder size bonus', -128, 127),
+    ));
+    content.append(bonuses);
+  } else {
+    const preset = Object.hasOwn(presets, project.preset) ? presets[project.preset] : undefined;
+    content.append(field('preset', 'Behaviour preset', {
+      choices: Object.entries(presets).map(([key, meta]) => [key, meta.label]),
+      help: preset?.help, refresh: true,
+    }));
+    if (project.customLua) content.append(element('p', 'Custom Lua is enabled. The preset supplies the starting script when you copy it in the Lua tab.', 'muted'));
+    const stats = [
+      field('cardClass', 'Chip class', { choices: classes }),
+      field('codes', 'Chip codes', { help: 'Separate letters or * with commas.' }),
+      numberField('limit', 'Copies per folder', 1, 30),
+      field('secondaryElement', 'Secondary element', { choices: elements }),
+    ];
+    if (project.preset === 'heal' || project.customLua) stats.unshift(numberField('recover', 'HP restored', 0, 9999));
+    if (project.preset !== 'heal' || project.customLua) stats.unshift(numberField('damage', 'Damage', 0, 9999));
+    content.append(grid(...stats));
+    if (project.preset !== 'heal' || project.customLua) {
+      const flags = element('fieldset');
+      flags.append(element('legend', 'Hit effects'));
+      for (const flag of hitFlags) {
+        flags.append(checkbox(flag, project.flags.includes(flag), (checked) => {
+          project.flags = checked ? [...project.flags, flag] : project.flags.filter((current) => current !== flag);
+        }));
+      }
+      content.append(flags);
+    }
+    content.append(checkbox('Freeze time while the chip plays', project.timeFreeze, (checked) => { project.timeFreeze = checked; }));
+  }
+  content.append(button('Continue to artwork', () => switchTab('artwork'), 'primary next'));
+}
+
+function renderMoves(content) {
+  const battle = project.assets.battle;
+  renderNaviMoves(content, project, battle && getAnimation(project, 'battle', readPng(battle.data)), {
+    changed: touch,
+    previewState(state) {
+      selectArtwork('battle');
+      selectedState = state;
+      renderPreview();
+    },
+    goToArtwork: () => switchTab('artwork'),
+    async upload(file) {
+      try {
+        return await importRaster(file);
+      } catch (error) {
+        reportFailure(error);
+      }
+    },
+  });
+}
+
+function fileButton(label, accept, callback) {
+  const wrapper = element('span', undefined, 'file-control');
+  const input = element('input');
+  input.type = 'file';
+  input.accept = accept;
+  input.hidden = true;
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      await callback(file);
+    } catch (error) {
+      reportFailure(error);
+    }
+  });
+  wrapper.append(button(label, () => input.click()), input);
+  return wrapper;
+}
+
+function selectArtwork(slot) {
+  if (activeSlot !== slot) selectedState = undefined;
+  activeSlot = slot;
+}
+
+function renderArtwork(content) {
+  const player = project.kind === 'player';
+  content.append(
+    element('h2', 'Artwork'),
+    element('p', player ? 'Draw or recolor poses in the Sprite Workshop, or import PNGs and HubOS animation files.' : 'Import a 14 × 14 icon and the larger artwork shown in the chip preview.', 'muted'),
+  );
+  const slots = player ? playerAssets : cardAssets;
+  for (const slot of slots) {
+    const asset = project.assets[slot.key];
+    const row = element('div', undefined, 'asset-row');
+    const details = element('div');
+    const title = element('h3', slot.label);
+    details.append(title, element('p', slot.help, 'muted'));
+    if (asset) {
+      const png = readPng(asset.data);
+      details.append(element('small', asset.name + ' · ' + png.width + ' × ' + png.height));
+    } else {
+      details.append(element('small', 'No image imported'));
+    }
+    const controls = element('div', undefined, 'asset-controls');
+    if (slot.animated) {
+      const workshop = button('Draw ' + slot.label.toLowerCase(), async () => {
+        const owner = project;
+        workshop.disabled = true;
+        try {
+          await openSpriteWorkshop(owner, slot, ({ asset: edited, animation, extras, state, warnings }) => {
+            if (project !== owner) return;
+            Object.assign(project.assets, extras, { [slot.key]: edited });
+            project.animations[slot.key] = animation;
+            touch();
+            selectArtwork(slot.key);
+            selectedState = state;
+            renderContent();
+            renderPreview();
+            const notice = warnings.length ? 'Artwork applied with animation notes. Check Review & export.' :
+              'Artwork applied. Save the project to keep it on this device.';
+            announce(notice);
+            byId('editor').querySelector('[data-workshop="' + slot.key + '"]')?.focus();
+          });
+        } catch (error) {
+          reportFailure(error);
+        } finally {
+          workshop.disabled = false;
+        }
+      }, 'primary');
+      workshop.dataset.workshop = slot.key;
+      controls.append(workshop);
+    }
+    controls.append(fileButton((asset ? 'Replace ' : 'Import ') + slot.label + (player ? ' image' : ' PNG'), player ? acceptedImages : '.png,image/png', async (file) => {
+      const owner = project;
+      const result = await importRaster(file);
+      if (project !== owner) return;
+      owner.assets[slot.key] = result;
+      touch();
+      selectArtwork(slot.key);
+      renderContent();
+      renderPreview();
+    }));
+    if (asset) {
+      controls.append(
+        button('Preview ' + slot.label, () => { selectArtwork(slot.key); renderPreview(); }, 'text-button'),
+        button('Download PNG', () => downloadImage(asset), 'text-button'),
+      );
+      if (slot.key === 'emblem') controls.append(button('Remove emblem', () => {
+        delete project.assets.emblem;
+        touch();
+        selectArtwork('battle');
+        renderContent();
+        renderPreview();
+      }, 'text-button'));
+    }
+    row.append(details, controls);
+    if (slot.animated && asset) row.append(animationControls(slot, asset));
+    content.append(row);
+  }
+  content.append(button('Review package', () => switchTab('check'), 'primary next'));
+}
+
+function animationControls(slot, asset) {
+  const disclosure = element('details', undefined, 'animation-tools');
+  disclosure.append(element('summary', slot.label + ' animation'));
+  const text = element('textarea', undefined, 'code');
+  const dimensions = readPng(asset.data);
+  text.value = getAnimation(project, slot.key, dimensions);
+  text.setAttribute('aria-label', slot.label + ' animation source');
+  text.spellcheck = false;
+  text.rows = 8;
+  text.addEventListener('input', () => {
+    project.animations[slot.key] = text.value;
+    touch();
+    selectArtwork(slot.key);
+    renderPreview();
+  });
+  const options = element('div', undefined, 'button-row');
+  options.append(
+    fileButton('Import .animation', '.animation,.txt,text/plain', async (file) => {
+      if (file.size > 1024 * 1024) throw new Error('Choose an animation file under 1 MiB.');
+      const owner = project;
+      const animation = await file.text();
+      if (project !== owner) return;
+      text.value = animation.replace(/^\uFEFF/, '');
+      text.dispatchEvent(new Event('input'));
+      const count = parseAnimation(text.value).states.size;
+      announce('Imported ' + count + ' animation state(s).');
+    }),
+    button('Use single-pose template', () => {
+      if (slot.key in project.animations && !confirm('Replace this animation with the single-pose template?')) return;
+      text.value = animationTemplate(slot.key, dimensions.width, dimensions.height);
+      text.dispatchEvent(new Event('input'));
+    }),
+    button('Download .animation', () => download(text.value, slot.key + '.animation', 'text/plain'), 'text-button'),
+  );
+  disclosure.append(element('p', 'Import or edit HubOS animation states and frame coordinates. Review checks frame bounds and required states.', 'muted'), options, text);
+  return disclosure;
+}
+
+function renderLua(content) {
+  const container = element('div');
+  const enabled = checkbox('Use a custom entry.lua', project.customLua, (checked) => {
+    project.customLua = checked;
+    if (checked && !project.lua.trim()) project.lua = generateLua(project);
+    updateLua();
+  });
+
+  function updateLua() {
+    const text = element('textarea', undefined, 'code');
+    text.value = entryLua(project);
+    text.readOnly = !project.customLua;
+    text.spellcheck = false;
+    text.rows = 22;
+    text.setAttribute('aria-label', 'Lua source');
+    text.addEventListener('input', () => { project.lua = text.value; touch(); });
+
+    container.replaceChildren(
+      element('p', project.customLua
+        ? 'HubOS runs this script in battle. Keep the global ' + (project.kind === 'player' ? 'player_init' : 'card_init') + ' entry point.'
+        : 'The studio generates this script from your project settings.', 'muted'),
+      text,
+    );
+    if (project.customLua) {
+      container.append(
+        field('libraries', 'Library package IDs (optional)', { help: 'Separate dependencies with commas. Install those libraries in HubOS before using the mod.' }),
+        button('Replace with generated Lua', () => {
+          if (!confirm('Replace your custom script with the generated one?')) return;
+          text.value = generateLua(project);
+          text.dispatchEvent(new Event('input'));
+        }),
+      );
+    }
+  }
+
+  content.append(element('h2', 'Lua script'), enabled, container);
+  updateLua();
+}
+
+function renderCheck(content) {
+  const { errors, warnings } = inspect(project);
+  if (syntaxMessage) errors.unshift(syntaxMessage);
+  content.append(element('h2', 'Package checks'));
+  if (errors.length) {
+    content.append(element('p', 'Fix these items before exporting.', 'check-error'));
+    const items = element('ul', undefined, 'check-list');
+    for (const error of errors) items.append(element('li', error));
+    content.append(items);
+  } else {
+    content.append(element('p', 'Metadata and artwork checks passed. Export also checks Lua syntax.', 'check-ready'));
+  }
+  if (warnings.length) {
+    const items = element('ul', undefined, 'check-list muted');
+    for (const warning of warnings) items.append(element('li', warning));
+    content.append(items);
+  }
+  const install = element('div', undefined, 'install');
+  install.append(
+    element('h3', 'Install in HubOS'),
+    element('p', 'In HubOS, choose Config → Open Mods Folder. Inside that folder, open ' + (project.kind === 'player' ? 'players' : 'cards') + ' and create the package folder shown below. Extract the ZIP into it, then restart HubOS.'),
+    element('code', installPath(project)),
+  );
+  const manifest = element('details');
+  manifest.append(element('summary', 'Preview package.toml'), element('pre', packageManifest(project)));
+  content.append(install, manifest, button('Download editable project', downloadProject, 'next'));
+}
+
+function renderPreview() {
+  const run = ++previewRun;
+  const owner = project;
+  const player = project.kind === 'player';
+  const slots = player ? playerAssets : cardAssets;
+  preview.hidden = false;
+  const title = element('h2', 'Asset preview');
+  const select = element('select');
+  select.setAttribute('aria-label', 'Asset to preview');
+  for (const slot of slots) {
+    const option = element('option', slot.label);
+    option.value = slot.key;
+    select.append(option);
+  }
+  select.value = activeSlot;
+  select.addEventListener('change', () => { selectArtwork(select.value); renderPreview(); preview.querySelector('select')?.focus(); });
+  const target = element('div', undefined, 'preview-stage');
+  preview.replaceChildren(title, select, target);
+  const asset = project.assets[activeSlot];
+  if (!asset) {
+    target.append(element('p', 'Import a PNG to see it here.', 'muted'));
+    return;
+  }
+  const slot = slots.find((item) => item.key === activeSlot);
+  const png = readPng(asset.data);
+  if (!slot.animated) {
+    const image = element('img');
+    image.alt = slot.label;
+    image.src = asset.data;
+    target.append(image);
+    preview.append(element('small', png.width + ' × ' + png.height + ' pixels'));
+    return;
+  }
+
+  const parsed = parseAnimation(getAnimation(project, activeSlot, png));
+  const states = Array.from(parsed.states.keys());
+  const state = element('select');
+  state.setAttribute('aria-label', 'Animation state');
+  for (const key of states) state.append(element('option', key));
+  selectedState = states.includes(selectedState) ? selectedState : states[0];
+  state.value = selectedState ?? '';
+  state.addEventListener('change', () => { selectedState = state.value; renderPreview(); preview.querySelector('[aria-label="Animation state"]')?.focus(); });
+  const canvas = element('canvas');
+  canvas.width = 216;
+  canvas.height = 180;
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', slot.label + ' animation preview');
+  const frames = parsed.states.get(selectedState) ?? [];
+  target.append(canvas);
+  if (states.length) preview.append(state);
+  if (frames.length) {
+    const play = button(paused ? 'Play' : 'Pause', () => { paused = !paused; renderPreview(); preview.querySelector('button')?.focus(); });
+    preview.append(play);
+  }
+  if (parsed.errors.length) preview.append(element('small', 'Some frames could not be read. See Review & export.', 'check-error'));
+  else preview.append(element('small', png.width + ' × ' + png.height + ' pixels · ' + frames.length + ' frame(s)'));
+
+  decodeImage(asset.data).then((image) => {
+    if (run !== previewRun || owner !== project) return;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    const safeFrames = frames.filter((frame) => frame.blank || (frame.w > 0 && frame.h > 0));
+    const extent = safeFrames.reduce((size, frame) => frame.blank ? size : Math.max(size, frame.w, frame.h), 1);
+    const scale = Math.min(4, 160 / extent);
+    const total = safeFrames.reduce((sum, frame) => sum + Math.max(frame.ticks, 1), 0);
+    let start;
+    function paint(now) {
+      if (run !== previewRun) return;
+      start ??= now;
+      let tick = paused ? 0 : Math.floor((now - start) * 0.06) % total;
+      const frame = safeFrames.find((candidate) => {
+        tick -= Math.max(candidate.ticks, 1);
+        return tick < 0;
+      });
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (frame && !frame.blank) {
+        const originX = slot.key === 'mug' ? frame.w / 2 : frame.originx;
+        const originY = slot.key === 'mug' ? frame.h / 2 : frame.originy;
+        ctx.save();
+        ctx.translate(canvas.width / 2, slot.key === 'mug' ? canvas.height / 2 : canvas.height * 0.76);
+        ctx.scale(frame.flipX ? -1 : 1, frame.flipY ? -1 : 1);
+        ctx.drawImage(image, frame.x, frame.y, frame.w, frame.h, -originX * scale, -originY * scale, frame.w * scale, frame.h * scale);
+        ctx.restore();
+      }
+      if (!paused && safeFrames.length > 1) requestAnimationFrame(paint);
+    }
+    paint(performance.now());
+  }).catch((error) => {
+    if (run === previewRun) target.replaceChildren(element('p', error.message, 'check-error'));
+  });
+}
+
+function downloadProject() {
+  download(JSON.stringify(project, null, 2), (project.id.match(/^[\w.-]+$/) ? project.id : 'studio-project') + '.hubos.json', 'application/json');
+}
+
+byId('new-player').addEventListener('click', () => createProject('player', false));
+byId('new-card').addEventListener('click', () => createProject('card', false));
+byId('starters').addEventListener('click', () => {
+  if (!canLeave()) return;
+  project = undefined;
+  draftChanged = false;
+  revision++;
+  previewRun++;
+  render();
+  refreshProjects().catch(reportFailure);
+  main.querySelector('button')?.focus();
+});
+byId('open').addEventListener('click', () => byId('project-file').click());
+byId('project-file').addEventListener('change', async (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file || !canLeave()) return;
+  const startRevision = revision;
+  try {
+    if (file.size > maxProjectBytes) throw new Error('Choose a project file smaller than 64 MiB.');
+    const imported = shapeProject(JSON.parse(await file.text()), crypto.randomUUID());
+    const portraits = (imported.forms ?? []).map((form) => form.portrait).filter(Boolean);
+    await Promise.all([...Object.values(imported.assets), ...portraits].map((asset) => decodeImage(asset.data)));
+    if (revision !== startRevision) throw new Error('The project changed while opening the file. Try opening it again.');
+    showProject(imported);
+    announce('Project file opened. Save it to keep a copy on this device.');
+  } catch (error) {
+    reportFailure(error);
+  }
+});
+
+byId('save').addEventListener('click', async () => {
+  const owner = project;
+  const startRevision = revision;
+  try {
+    await saveProject(owner);
+    if (revision === startRevision) {
+      draftChanged = false;
+      byId('project-status').textContent = 'Saved on this device';
+      announce('Project saved.');
+    }
+    await refreshProjects();
+  } catch (error) {
+    reportFailure(error);
+  }
+});
+
+function showExportIssues(message = '') {
+  syntaxMessage = message;
+  activeTab = 'check';
+  focusCheck = true;
+  render();
+  announce(message || 'Check the listed items before exporting.', true);
+}
+
+byId('export').addEventListener('click', async () => {
+  const snapshot = structuredClone(project);
+  const startRevision = revision;
+  const button = byId('export');
+  const result = inspect(snapshot);
+  if (result.errors.length) { showExportIssues(); return; }
+  button.disabled = true;
+  try {
+    const error = await luaSyntaxError(entryLua(snapshot));
+    if (revision !== startRevision) {
+      announce('The project changed during validation. Export again to use the latest edits.', true);
+      return;
+    }
+    if (error) { showExportIssues('Lua syntax · ' + error); return; }
+    const portraits = await prepareFormPortraits(snapshot, result.animations.battle);
+    if (revision !== startRevision) {
+      announce('The project changed during export. Export again to use the latest edits.', true);
+      return;
+    }
+    Object.assign(result.extraFiles, portraits);
+    download(buildPackage(snapshot, result), snapshot.id + '.zip', 'application/zip');
+    announce('Package exported. Extract it into ' + installPath(snapshot));
+  } catch (error) {
+    reportFailure(error);
+  } finally {
+    button.disabled = !project;
+  }
+});
+
+window.addEventListener('beforeunload', (event) => {
+  if (!draftChanged) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
+
+render();
+refreshProjects().then((items) => {
+  if (!project && items.length) showProject(shapeProject(items[0], items[0].key), true);
+}).catch(reportFailure);
