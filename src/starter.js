@@ -64,6 +64,17 @@ function drawPulse(ctx, x, y, scale) {
 }
 
 export function applyStarter(project) {
+  if (project.kind === 'augment') {
+    project.id = 'studio.example.augment.boost_patch';
+    project.name = 'Boost Patch';
+    project.description = 'Adds 40 HP and one buster attack level.';
+    project.equipMode = 'both';
+    project.health_boost = 40;
+    project.attack_boost = 1;
+    project.colors = ['white', 'blue'];
+    project.shapes[0][3][4] = 1;
+    return project;
+  }
   const player = project.kind === 'player';
   project.id = 'studio.example.' + (player ? 'player.circuit' : 'card.pulse');
   project.name = player ? 'Circuit' : 'Pulse';

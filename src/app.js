@@ -1,17 +1,23 @@
 import kestrelExample from '../examples/lumen-kestrel.hubos.json';
 import './style.css';
+import { blockGrid, blockShapeEditor } from './augment-editor.js';
+import { augmentModes, augmentStats, blockColors, driveSlots, equipAsBlock, equipAsDrive } from './augments.js';
 import { prepareFormPortraits } from './form-portraits.js';
 import { acceptedImages, importRaster } from './image-import.js';
+import { installMod } from './install.js';
+import { modKinds } from './mod-kinds.js';
 import { renderNaviMoves } from './moves-editor.js';
+import { readPackageText } from './package-files.js';
+import { packageFilesEditor } from './package-files-editor.js';
 import { openSpriteWorkshop } from './sprite-workshop.js';
 import { button, element } from './ui.js';
 import { animationTemplate, parseAnimation } from './animation.js';
 import { generateLua, presets } from './lua.js';
 import { luaSyntaxError } from './lua-compiler.js';
 import {
-  buildPackage, cardAssets, classes, elements, entryLua, getAnimation, hitFlags,
+  assetsFor, buildPackageFiles, classes, defaultProjectile, elements, entryLua, getAnimation, hitFlags,
   inspect, installPath, maxProjectBytes, newProject, packageManifest,
-  playerAssets, readPng, shapeProject,
+  readPng, shapeProject, zipPackageFiles,
 } from './project.js';
 import { applyStarter, decodeImage, download, downloadImage } from './starter.js';
 import { savedProjects, saveProject } from './storage.js';
@@ -31,6 +37,7 @@ let previewRun = 0;
 let noticeTimer;
 let revision = 0;
 let syntaxMessage = '';
+let preparingPackage = false;
 
 function announce(message, isError = false) {
   const notice = byId('notice');
@@ -54,9 +61,10 @@ function touch() {
   syntaxMessage = '';
   draftChanged = true;
   const title = byId('project-name');
-  if (title) title.textContent = project.name.trim() || (project.kind === 'player' ? 'Untitled Navi' : 'Untitled chip');
+  if (title) title.textContent = project.name.trim() || modKinds[project.kind].untitled;
   const status = byId('project-status');
   if (status) status.textContent = 'Unsaved changes';
+  if (project.kind === 'augment') renderPreview();
 }
 
 async function refreshProjects() {
@@ -65,10 +73,12 @@ async function refreshProjects() {
   container.replaceChildren(element('h3', 'Saved on this device'));
   if (!items.length) container.append(element('p', 'Saved projects will appear here.', 'muted'));
   for (const item of items) {
-    const open = button(item.name.trim() || (item.kind === 'player' ? 'Untitled Navi' : 'Untitled chip'), () => {
+    const kind = modKinds[item.kind];
+    if (!kind) continue;
+    const open = button(item.name.trim() || kind.untitled, () => {
       if (item.key !== project?.key && canLeave()) showProject(shapeProject(item, item.key), true);
     }, 'saved-project');
-    open.append(element('span', item.kind === 'player' ? 'Navi' : 'Chip'));
+    open.append(element('span', kind.label));
     if (item.key === project?.key) open.setAttribute('aria-current', 'true');
     container.append(open);
   }
@@ -98,19 +108,20 @@ function renderWelcome() {
   main.replaceChildren();
   const welcome = element('section', undefined, 'welcome');
   welcome.append(
-    element('h1', 'Create a Navi or battle chip'),
-    element('p', 'Start with working example art and settings, or bring your own sprites to a blank project.', 'muted'),
+    element('h1', 'Create a Navi, chip or augment'),
+    element('p', 'Start with a working example or build your own mod from scratch.', 'muted'),
   );
   const choices = element('div', undefined, 'choices');
   for (const [kind, label, text] of [
     ['player', 'Navi', 'Create a playable character with battle sprites, a mugshot and a buster.'],
     ['card', 'Chip', 'Make a battle chip with your own artwork, stats and an attack or recovery effect.'],
+    ['augment', 'Augment', 'Make a customizer block or Switch Drive that changes a Navi’s stats.'],
   ]) {
     const card = element('article', undefined, 'panel');
     card.append(
       element('h2', label),
       element('p', text, 'muted'),
-      button('Try a ' + label + ' starter', () => createProject(kind, true), 'primary'),
+      button('Try ' + (kind === 'augment' ? 'an ' : 'a ') + label + ' starter', () => createProject(kind, true), 'primary'),
       button('Start blank', () => createProject(kind, false), 'text-button'),
     );
     choices.append(card);
@@ -133,7 +144,7 @@ function renderWelcome() {
 }
 
 function render() {
-  byId('export').disabled = !project;
+  byId('export').disabled = !project || preparingPackage;
   byId('save').disabled = !project;
   if (!project) {
     preview.hidden = true;
@@ -142,8 +153,9 @@ function render() {
   }
 
   const heading = element('div', undefined, 'project-heading');
-  const category = element('span', project.kind === 'player' ? 'Navi project' : 'Chip project', 'category');
-  const name = element('h1', project.name.trim() || (project.kind === 'player' ? 'Untitled Navi' : 'Untitled chip'));
+  const kind = modKinds[project.kind];
+  const category = element('span', kind.label + ' project', 'category');
+  const name = element('h1', project.name.trim() || kind.untitled);
   name.id = 'project-name';
   const status = element('p', draftChanged ? 'Unsaved changes' : 'Saved on this device', 'muted');
   status.id = 'project-status';
@@ -153,6 +165,7 @@ function render() {
   nav.setAttribute('aria-label', 'Project setup');
   for (const [key, label] of Object.entries(tabs)) {
     if (key === 'moves' && project.kind !== 'player') continue;
+    if (key === 'artwork' && !assetsFor(project.kind).length) continue;
     const tab = button(label, () => switchTab(key));
     if (key === activeTab) tab.setAttribute('aria-current', 'step');
     nav.append(tab);
@@ -244,17 +257,18 @@ function numberField(key, label, min, max, help) {
 
 function renderDetails(content) {
   const player = project.kind === 'player';
+  const augment = project.kind === 'augment';
   content.append(
     element('h2', 'Identity'),
     grid(
-      field('name', 'Display name', { maxLength: 40, placeholder: player ? 'Circuit' : 'Pulse' }),
+      field('name', 'Display name', { maxLength: 40, placeholder: player ? 'Circuit' : augment ? 'Boost Patch' : 'Pulse' }),
       field('id', 'Package ID', { maxLength: 100, placeholder: 'yourname.' + project.kind + '.name', help: 'Use a unique ID so HubOS can tell your mod apart from others.' }),
       field('longName', 'Full name (optional)', { maxLength: 100, help: 'Used in search.' }),
-      field('element', 'Element', { choices: elements }),
+      ...(augment ? [] : [field('element', 'Element', { choices: elements })]),
     ),
     field('description', 'Short description', { maxLength: 180, multiline: true, help: 'Shown in the package preview.' }),
     field('longDescription', 'Long description (optional)', { maxLength: 1200, multiline: true }),
-    element('h2', player ? 'Navi stats' : 'Chip stats', 'section-heading'),
+    element('h2', modKinds[project.kind].label + ' stats', 'section-heading'),
   );
 
   if (player) {
@@ -271,7 +285,11 @@ function renderDetails(content) {
       numberField('dark', 'Dark chip bonus', -128, 127),
       numberField('deck', 'Folder size bonus', -128, 127),
     ));
-    content.append(bonuses);
+    content.append(bonuses, field('tags', 'Navi tags (optional)', {
+      help: 'Add comma-separated tags if you want augments to be able to target this Navi.',
+    }));
+  } else if (augment) {
+    renderAugmentDetails(content);
   } else {
     const preset = Object.hasOwn(presets, project.preset) ? presets[project.preset] : undefined;
     content.append(field('preset', 'Behaviour preset', {
@@ -300,7 +318,48 @@ function renderDetails(content) {
     }
     content.append(checkbox('Freeze time while the chip plays', project.timeFreeze, (checked) => { project.timeFreeze = checked; }));
   }
-  content.append(button('Continue to artwork', () => switchTab('artwork'), 'primary next'));
+  content.append(augment
+    ? button('Continue to review', () => switchTab('check'), 'primary next')
+    : button('Continue to artwork', () => switchTab('artwork'), 'primary next'));
+}
+
+function renderAugmentDetails(content) {
+  content.append(
+    element('p', 'Enter how much each stat changes. Use zero to leave it as it is.', 'muted'),
+    grid(...augmentStats.slice(0, 4).map(([key, label, min, max]) => numberField(key, label, min, max))),
+  );
+  const chipLimits = element('details');
+  chipLimits.append(element('summary', 'Chip and folder limits'),
+    grid(...augmentStats.slice(4).map(([key, label, min, max]) => numberField(key, label, min, max))));
+  content.append(chipLimits, element('h2', 'Equipment', 'section-heading'),
+    field('equipMode', 'Equipment type', {
+      choices: Object.entries(augmentModes), refresh: true,
+      help: 'If you equip it as both a block and a Drive, the boosts stack.',
+    }));
+  if (equipAsDrive(project)) content.append(field('driveSlot', 'Switch Drive slot', { choices: driveSlots }));
+  if (equipAsBlock(project)) {
+    const colors = element('fieldset');
+    colors.append(element('legend', 'Block colours'));
+    for (const color of blockColors) {
+      colors.append(checkbox(color[0].toUpperCase() + color.slice(1), project.colors.includes(color), (checked) => {
+        project.colors = checked ? [...project.colors, color] : project.colors.filter((value) => value !== color);
+      }));
+    }
+    content.append(blockShapeEditor(project, touch), colors,
+      numberField('blockLimit', 'Block copies allowed', 1, 99),
+      checkbox('Flat block', project.flat, (checked) => { project.flat = checked; }),
+      element('small', 'Flat blocks must touch the command line. Keep plus blocks off the line to avoid bugs.'));
+  }
+  const options = element('details');
+  options.append(element('summary', 'Compatibility and interactions'),
+    field('visibleTags', 'Visible to Navi tags (optional)', { help: 'Any matching tag lets that Navi use this augment. Leave blank for all Navis.' }),
+    field('tags', 'Augment tags (optional)', { help: 'Separate tags with commas.' }),
+    checkbox('Prioritize this augment’s effects', project.priority, (checked) => { project.priority = checked; }));
+  if (equipAsBlock(project)) options.append(
+    field('byproducts', 'Byproduct augments (optional)', { help: 'Enter the package IDs of augments that can activate when this block causes a placement bug. Separate IDs with commas.' }),
+    checkbox('Prevent byproducts when placing this block', project.preventByproducts, (checked) => { project.preventByproducts = checked; }),
+  );
+  content.append(options);
 }
 
 function renderMoves(content) {
@@ -354,7 +413,7 @@ function renderArtwork(content) {
     element('h2', 'Artwork'),
     element('p', player ? 'Draw or recolor poses in the Sprite Workshop, or import PNGs and HubOS animation files.' : 'Import a 14 × 14 icon and the larger artwork shown in the chip preview.', 'muted'),
   );
-  const slots = player ? playerAssets : cardAssets;
+  const slots = assetsFor(project.kind);
   for (const slot of slots) {
     const asset = project.assets[slot.key];
     const row = element('div', undefined, 'asset-row');
@@ -365,10 +424,10 @@ function renderArtwork(content) {
       const png = readPng(asset.data);
       details.append(element('small', asset.name + ' · ' + png.width + ' × ' + png.height));
     } else {
-      details.append(element('small', 'No image imported'));
+      details.append(element('small', slot.key === 'pulse' ? 'Using the default pulse' : 'No image imported'));
     }
     const controls = element('div', undefined, 'asset-controls');
-    if (slot.animated) {
+    if (slot.animated || slot.key === 'pulse') {
       const workshop = button('Draw ' + slot.label.toLowerCase(), async () => {
         const owner = project;
         workshop.disabled = true;
@@ -376,7 +435,7 @@ function renderArtwork(content) {
           await openSpriteWorkshop(owner, slot, ({ asset: edited, animation, extras, state, warnings }) => {
             if (project !== owner) return;
             Object.assign(project.assets, extras, { [slot.key]: edited });
-            project.animations[slot.key] = animation;
+            if (slot.animated) project.animations[slot.key] = animation;
             touch();
             selectArtwork(slot.key);
             selectedState = state;
@@ -396,7 +455,7 @@ function renderArtwork(content) {
       workshop.dataset.workshop = slot.key;
       controls.append(workshop);
     }
-    controls.append(fileButton((asset ? 'Replace ' : 'Import ') + slot.label + (player ? ' image' : ' PNG'), player ? acceptedImages : '.png,image/png', async (file) => {
+    controls.append(fileButton((asset ? 'Replace ' : 'Import ') + slot.label + (player || slot.key === 'pulse' ? ' image' : ' PNG'), player || slot.key === 'pulse' ? acceptedImages : '.png,image/png', async (file) => {
       const owner = project;
       const result = await importRaster(file);
       if (project !== owner) return;
@@ -411,10 +470,9 @@ function renderArtwork(content) {
         button('Preview ' + slot.label, () => { selectArtwork(slot.key); renderPreview(); }, 'text-button'),
         button('Download PNG', () => downloadImage(asset), 'text-button'),
       );
-      if (slot.key === 'emblem') controls.append(button('Remove emblem', () => {
-        delete project.assets.emblem;
+      if (slot.optional) controls.append(button(slot.key === 'pulse' ? 'Use default pulse' : 'Remove emblem', () => {
+        delete project.assets[slot.key];
         touch();
-        selectArtwork('battle');
         renderContent();
         renderPreview();
       }, 'text-button'));
@@ -483,7 +541,7 @@ function renderLua(content) {
 
     container.replaceChildren(
       element('p', project.customLua
-        ? 'HubOS runs this script in battle. Keep the global ' + (project.kind === 'player' ? 'player_init' : 'card_init') + ' entry point.'
+        ? 'HubOS runs this script in battle. Keep the global ' + modKinds[project.kind].entry + ' entry point.'
         : 'The studio generates this script from your project settings.', 'muted'),
       text,
     );
@@ -499,7 +557,7 @@ function renderLua(content) {
     }
   }
 
-  content.append(element('h2', 'Lua script'), enabled, container);
+  content.append(element('h2', 'Lua script'), enabled, container, packageFilesEditor(project, touch));
   updateLua();
 }
 
@@ -513,7 +571,8 @@ function renderCheck(content) {
     for (const error of errors) items.append(element('li', error));
     content.append(items);
   } else {
-    content.append(element('p', 'Metadata and artwork checks passed. Export also checks Lua syntax.', 'check-ready'));
+    const checks = project.kind === 'augment' ? 'Project checks passed.' : 'Metadata and artwork checks passed.';
+    content.append(element('p', checks + ' Export also checks Lua syntax.', 'check-ready'));
   }
   if (warnings.length) {
     const items = element('ul', undefined, 'check-list muted');
@@ -521,11 +580,26 @@ function renderCheck(content) {
     content.append(items);
   }
   const install = element('div', undefined, 'install');
-  install.append(
-    element('h3', 'Install in HubOS'),
-    element('p', 'In HubOS, choose Config → Open Mods Folder. Inside that folder, open ' + (project.kind === 'player' ? 'players' : 'cards') + ' and create the package folder shown below. Extract the ZIP into it, then restart HubOS.'),
+  const supported = typeof window.showDirectoryPicker === 'function' && Boolean(navigator.locks);
+  install.append(element('h3', 'Install in HubOS'));
+  if (supported) {
+    const direct = button('Install into HubOS', () => prepareAndDeliver(true), 'primary');
+    direct.id = 'install-mod';
+    direct.dataset.canInstall = String(!errors.length);
+    direct.disabled = preparingPackage || !!errors.length;
+    install.append(
+      element('p', 'In HubOS, choose Config → Open Mods Folder to find the mods folder. Select that folder when the Studio asks, then restart HubOS after installation.'),
+      direct,
+    );
+  }
+  const manual = element('details');
+  manual.open = !supported;
+  manual.append(
+    element('summary', 'Install from the ZIP'),
+    element('p', 'Open the mods folder from the HubOS config menu. Create the package folder shown below, extract the ZIP into it, and restart HubOS.'),
     element('code', installPath(project)),
   );
+  install.append(manual);
   const manifest = element('details');
   manifest.append(element('summary', 'Preview package.toml'), element('pre', packageManifest(project)));
   content.append(install, manifest, button('Download editable project', downloadProject, 'next'));
@@ -534,9 +608,24 @@ function renderCheck(content) {
 function renderPreview() {
   const run = ++previewRun;
   const owner = project;
-  const player = project.kind === 'player';
-  const slots = player ? playerAssets : cardAssets;
   preview.hidden = false;
+  if (project.kind === 'augment') {
+    preview.replaceChildren(element('h2', 'Augment preview'));
+    if (equipAsBlock(project) && project.shapes[0]) {
+      preview.append(blockGrid(project.shapes[0], undefined, project.colors[0]));
+      if (project.shapes.length > 1) preview.append(element('small', 'Shape 1 of ' + project.shapes.length));
+    }
+    if (equipAsDrive(project)) preview.append(element('p', project.driveSlot + ' Switch Drive'));
+    const changes = element('ul', undefined, 'augment-stat-preview');
+    for (const [key, label] of augmentStats) {
+      const value = project[key];
+      if (value) changes.append(element('li', label + ' ' + (value > 0 ? '+' : '') + value));
+    }
+    if (changes.childElementCount) preview.append(changes);
+    return;
+  }
+  const player = project.kind === 'player';
+  const slots = assetsFor(project.kind);
   const title = element('h2', 'Asset preview');
   const select = element('select');
   select.setAttribute('aria-label', 'Asset to preview');
@@ -549,7 +638,7 @@ function renderPreview() {
   select.addEventListener('change', () => { selectArtwork(select.value); renderPreview(); preview.querySelector('select')?.focus(); });
   const target = element('div', undefined, 'preview-stage');
   preview.replaceChildren(title, select, target);
-  const asset = project.assets[activeSlot];
+  const asset = project.assets[activeSlot] ?? (activeSlot === 'pulse' ? defaultProjectile : undefined);
   if (!asset) {
     target.append(element('p', 'Import a PNG to see it here.', 'muted'));
     return;
@@ -629,6 +718,7 @@ function downloadProject() {
 
 byId('new-player').addEventListener('click', () => createProject('player', false));
 byId('new-card').addEventListener('click', () => createProject('card', false));
+byId('new-augment').addEventListener('click', () => createProject('augment', false));
 byId('starters').addEventListener('click', () => {
   if (!canLeave()) return;
   project = undefined;
@@ -646,7 +736,7 @@ byId('project-file').addEventListener('change', async (event) => {
   if (!file || !canLeave()) return;
   const startRevision = revision;
   try {
-    if (file.size > maxProjectBytes) throw new Error('Choose a project file smaller than 64 MiB.');
+    if (file.size > maxProjectBytes) throw new Error('Choose a project file smaller than 96 MiB.');
     const imported = shapeProject(JSON.parse(await file.text()), crypto.randomUUID());
     const portraits = (imported.forms ?? []).map((form) => form.portrait).filter(Boolean);
     await Promise.all([...Object.values(imported.assets), ...portraits].map((asset) => decodeImage(asset.data)));
@@ -682,37 +772,85 @@ function showExportIssues(message = '') {
   announce(message || 'Check the listed items before exporting.', true);
 }
 
-byId('export').addEventListener('click', async () => {
+function updatePackageButtons() {
+  byId('export').disabled = !project || preparingPackage;
+  const install = byId('install-mod');
+  if (install) install.disabled = preparingPackage || install.dataset.canInstall === 'false';
+}
+
+async function prepareAndDeliver(install) {
+  if (!project || preparingPackage) return;
   const snapshot = structuredClone(project);
   const startRevision = revision;
-  const button = byId('export');
-  const result = inspect(snapshot);
-  if (result.errors.length) { showExportIssues(); return; }
-  button.disabled = true;
+  const isCurrent = () => revision === startRevision;
+  preparingPackage = true;
+  updatePackageButtons();
   try {
-    const error = await luaSyntaxError(entryLua(snapshot));
-    if (revision !== startRevision) {
-      announce('The project changed during validation. Export again to use the latest edits.', true);
+    let mods;
+    if (install) {
+      try {
+        // Open the browser's picker directly from the click, before compiling Lua.
+        mods = await window.showDirectoryPicker({ mode: 'readwrite', id: 'hubos-mods' });
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+        if (error.name === 'NotAllowedError' || error.name === 'SecurityError') {
+          throw new Error('The browser did not grant folder access. Choose the mods folder again or use Export package.');
+        }
+        throw error;
+      }
+    }
+    if (!isCurrent()) return;
+    const result = inspect(snapshot);
+    if (result.errors.length) { showExportIssues(); return; }
+    const scripts = [['entry.lua', entryLua(snapshot)]];
+    for (const [path, bytes] of Object.entries(result.extraFiles)) {
+      if (path.endsWith('.lua')) scripts.push([path, readPackageText(bytes)]);
+    }
+    for (const [path, source] of scripts) {
+      const error = await luaSyntaxError(source);
+      if (!isCurrent()) break;
+      if (error) { showExportIssues('Lua syntax · ' + path + ' · ' + error); return; }
+    }
+    if (!isCurrent()) {
+      announce('The project changed during validation. Try again to use the latest edits.', true);
       return;
     }
-    if (error) { showExportIssues('Lua syntax · ' + error); return; }
-    const portraits = await prepareFormPortraits(snapshot, result.animations.battle);
-    if (revision !== startRevision) {
-      announce('The project changed during export. Export again to use the latest edits.', true);
+    Object.assign(result.extraFiles, await prepareFormPortraits(snapshot, result.animations.battle));
+    if (!isCurrent()) {
+      announce('The project changed while preparing the package. Try again to use the latest edits.', true);
       return;
     }
-    Object.assign(result.extraFiles, portraits);
-    download(buildPackage(snapshot, result), snapshot.id + '.zip', 'application/zip');
-    announce('Package exported. Extract it into ' + installPath(snapshot));
+
+    const files = buildPackageFiles(snapshot, result);
+    if (install) {
+      const outcome = await installMod(mods, snapshot, files, {
+        confirmUpdate: (destination) => confirm('Update the Studio-installed mod at mods/' + destination + '?'),
+        isCurrent,
+      });
+      if (outcome === 'cancelled' && !isCurrent()) {
+        announce('The project changed before installation. Try again to use the latest edits.', true);
+      } else if (outcome === 'current') {
+        announce('This version is already installed at ' + installPath(snapshot));
+      } else if (outcome !== 'cancelled') {
+        const action = outcome === 'updated' ? 'updated' : 'installed';
+        announce(snapshot.name + ' ' + action + '. Restart HubOS to load it.');
+      }
+    } else {
+      download(zipPackageFiles(files), snapshot.id + '.zip', 'application/zip');
+      announce('Package exported. Extract it into ' + installPath(snapshot));
+    }
   } catch (error) {
     reportFailure(error);
   } finally {
-    button.disabled = !project;
+    preparingPackage = false;
+    updatePackageButtons();
   }
-});
+}
+
+byId('export').addEventListener('click', () => prepareAndDeliver(false));
 
 window.addEventListener('beforeunload', (event) => {
-  if (!draftChanged) return;
+  if (!draftChanged && !preparingPackage) return;
   event.preventDefault();
   event.returnValue = '';
 });

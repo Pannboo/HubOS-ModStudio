@@ -9,6 +9,17 @@ export const moveEffects = {
 };
 
 export const maxForms = 5;
+export const maxBattleForms = 3;
+
+export const battleFormTriggers = {
+  health: { label: 'HP at or below', unit: 'HP threshold (%)', initial: 35, min: 1, max: 99,
+    help: 'Activates while alive when current HP is at or below this percentage of maximum HP.' },
+  timer: { label: 'After time in battle', unit: 'Active battle time (seconds)', initial: 15, min: 1, max: 600,
+    help: 'Counts time while fighting. Card Select and time freezes pause the timer.' },
+  special: { label: 'Press the Special button', help: 'Uses one Special press to transform. Later presses use the current form’s Special attack if there is no other button-triggered form waiting.' },
+};
+
+export const battleFormAnimationName = (index) => 'battle-form-' + (index + 1) + '.animation';
 export const formAnimationName = (index) => 'form-' + (index + 1) + '.animation';
 export const formPortraitName = (index) => 'form-' + (index + 1) + '.png';
 
@@ -18,6 +29,10 @@ export function newMove(effect) {
 
 export function newForm() {
   return { name: '', description: '', states: {}, moves: {} };
+}
+
+export function newBattleForm(trigger) {
+  return { ...newForm(), trigger: { kind: trigger, value: battleFormTriggers[trigger].initial ?? null } };
 }
 
 function normalizeMoves(input) {
@@ -37,7 +52,7 @@ function normalizeMoves(input) {
 }
 
 export function normalizeNaviMoves(input, readPng) {
-  const forms = Array.isArray(input.forms) ? input.forms.slice(0, maxForms).map((form) => {
+  function normalizeForm(form) {
     const result = newForm();
     result.name = typeof form?.name === 'string' ? form.name : '';
     result.description = typeof form?.description === 'string' ? form.description : '';
@@ -46,16 +61,38 @@ export function normalizeNaviMoves(input, readPng) {
       const source = form?.states?.[state];
       if (typeof source === 'string' && source) result.states[state] = source;
     }
-    if (form?.portrait?.data) {
-      readPng(form.portrait.data);
-      result.portrait = { data: form.portrait.data, name: typeof form.portrait.name === 'string' ? form.portrait.name : 'form.png' };
-    }
     return result;
-  }) : [];
-  return { moves: normalizeMoves(input.moves), forms };
+  }
+
+  const forms = Array.isArray(input.forms) ? input.forms : [];
+  const battleForms = Array.isArray(input.battleForms) ? input.battleForms : [];
+  if (forms.length > maxForms || battleForms.length > maxBattleForms) {
+    throw new Error('A Navi supports up to five menu forms and three battle-triggered forms.');
+  }
+  return {
+    moves: normalizeMoves(input.moves),
+    forms: forms.map((form) => {
+      const result = normalizeForm(form);
+      if (form?.portrait?.data) {
+        readPng(form.portrait.data);
+        result.portrait = { data: form.portrait.data, name: typeof form.portrait.name === 'string' ? form.portrait.name : 'form.png' };
+      }
+      return result;
+    }),
+    battleForms: battleForms.map((form) => ({
+      ...normalizeForm(form),
+      trigger: {
+        kind: typeof form?.trigger?.kind === 'string' ? form.trigger.kind : '',
+        value: typeof form?.trigger?.value === 'number' ? form.trigger.value : null,
+      },
+    })),
+  };
 }
 
-const allMoves = (project) => [...Object.values(project.moves ?? {}), ...(project.forms ?? []).flatMap((form) => Object.values(form.moves))];
+const allMoves = (project) => [
+  ...Object.values(project.moves ?? {}),
+  ...[...(project.forms ?? []), ...(project.battleForms ?? [])].flatMap((form) => Object.values(form.moves)),
+];
 export const hasGuidedMoves = (project) => allMoves(project).length > 0;
 export const needsPulse = (project) => allMoves(project).some((move) => move.effect === 'shot');
 
@@ -72,7 +109,10 @@ export function inspectNaviMoves(project, source, png) {
   const warnings = [];
   const files = {};
   const forms = project.forms ?? [];
-  if (!source || (!hasGuidedMoves(project) && !forms.length)) return { errors, warnings, files };
+  const battleForms = project.battleForms ?? [];
+  if (forms.length > maxForms) errors.push('Menu forms · Use at most five forms.');
+  if (battleForms.length > maxBattleForms) errors.push('Battle-triggered forms · Use at most three forms.');
+  if (!source || (!hasGuidedMoves(project) && !forms.length && !battleForms.length)) return { errors, warnings, files };
   const { states } = parseAnimation(source);
 
   function checkMoves(moves, available, prefix = '', inherited = {}) {
@@ -94,8 +134,19 @@ export function inspectNaviMoves(project, source, png) {
   }
 
   checkMoves(project.moves, states);
-  for (const [index, form] of forms.entries()) {
-    const title = 'Form ' + (index + 1) + (form.name.trim() ? ' · ' + form.name.trim() : '');
+  function checkForm(form, prefix, filename, battleTriggered = false) {
+    const title = prefix + (form.name.trim() ? ' · ' + form.name.trim() : '');
+    if (battleTriggered) {
+      const trigger = form.trigger;
+      if (!Object.hasOwn(battleFormTriggers, trigger?.kind)) {
+        errors.push(title + ' · Choose a battle trigger.');
+      } else {
+        const options = battleFormTriggers[trigger.kind];
+        if (options.unit && (!Number.isInteger(trigger.value) || trigger.value < options.min || trigger.value > options.max)) {
+          errors.push(title + ' · Set ' + options.unit + ' to a whole number from ' + options.min + ' to ' + options.max + '.');
+        }
+      }
+    }
     if (!form.name.trim()) errors.push(title + ' · Enter a name.');
     if (!form.states.CHARACTER_IDLE) errors.push(title + ' · Choose a transformed idle pose.');
     else if (states.get(form.states.CHARACTER_IDLE)?.every((frame) => frame.blank)) {
@@ -110,7 +161,10 @@ export function inspectNaviMoves(project, source, png) {
     for (const error of result.errors) errors.push(title + ' · ' + error);
     for (const warning of result.warnings) warnings.push(title + ' · ' + warning);
     checkMoves({ ...project.moves, ...form.moves }, mapped, title + ' · ', project.moves);
-    files[formAnimationName(index)] = animation;
+    files[filename] = animation;
   }
+
+  for (const [index, form] of forms.entries()) checkForm(form, 'Menu form ' + (index + 1), formAnimationName(index));
+  for (const [index, form] of battleForms.entries()) checkForm(form, 'Battle form ' + (index + 1), battleFormAnimationName(index), true);
   return { errors, warnings, files };
 }

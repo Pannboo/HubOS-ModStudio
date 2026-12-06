@@ -1,8 +1,12 @@
 # HubOS Mod Studio
 
-A local editor for playable Navis and battle chips. The studio runs in your browser and keeps your projects and imported art on your device.
+A local editor for playable Navis, battle chips and augments. The Studio runs in your browser and keeps your projects and imported art on your device.
 
 ## Start the studio
+
+For the portable version, download `HubOS-Mod-Studio-Portable.zip`, extract it, and open `HubOS Mod Studio.html` in Chrome or Chromium. You can open the Lumen Kestrel example from the Studio or download the playable mod separately. [Latest release](https://github.com/Pannboo/HubOS-ModStudio/releases/latest)
+
+### Run from source
 
 Install Node.js 22.12 or later, then run these commands in the repository folder.
 
@@ -52,16 +56,42 @@ The easiest starting point is **Try a Navi starter → Artwork → Draw battle s
 ### Create attacks and transformations
 
 1. In **Moves & forms**, choose a behaviour for the Normal shot, Charged shot or Special button. Pick a projectile, close strike, wide strike or self recovery. Choose one of your animation states, the frame when the effect happens, and the damage or HP restored.
-2. For a transformation, draw or import an alternate idle state in the battle Sprite Workshop and apply it. In **Moves & forms**, choose **Add transformation**, name it, and select that state as its transformed idle pose. Optionally add a portrait, swap other poses and override any of the form’s attacks. The studio fits portraits into the 72 × 16 Form Select row and can make one from the transformed idle pose and form name. Unassigned poses and attacks use the base Navi settings.
-3. Use **Review & export** to check and export the Navi. In HubOS, select the form through Form Select during Card Select. Forms use HubOS’s built-in transformation transition. The game loads the selected poses and attacks for that form.
+2. Draw or import an alternate idle state in the battle Sprite Workshop and apply it. Choose **Add menu form** or **Add battle-triggered form**, name the form, and pick the alternate idle state. Each form can swap other poses and override any of the Navi’s attacks. Unassigned poses and attacks use the base Navi settings.
+3. Use up to **five menu forms** alongside **three battle-triggered forms**. Menu forms use HubOS’s built-in Form Select and transition. The Studio fits each portrait to the 72 × 16 menu row and can make one from the transformed idle pose and form name.
+4. For each battle-triggered form, choose **HP at or below**, **After time in battle**, or **Press the Special button**. Try one of each. The timer pauses during Card Select and time freezes. A Special press used to transform takes the place of the Special attack on that press.
+5. Each battle-triggered form can activate once per battle. When several are ready, they take effect in list order while the Navi is free to act, with at least one second of active battle time between switches. A newly activated form replaces the current one.
+6. Use **Review & export** to check and export the Navi. In HubOS, open Form Select during Card Select to try a menu form, then meet each battle condition to try the others.
+
+### Customize the projectile
+
+In **Artwork → Draw projectile sprite**, start from the default pulse and recolour or redraw it. You can also import a transparent image up to 128 × 128 pixels. This sprite is shared by the Navi's straight-projectile moves or the chip's straight-shot preset. The default art is available again through **Use default pulse**.
+
+### Include files for advanced Lua
+
+Open **Lua → Additional package files** to add Lua helpers, animation files, PNGs, or Ogg audio alongside the generated files. The path you enter is relative to `custom/`. For example, add `moves/restore.lua` and use `require("custom/moves/restore")` in `entry.lua`. A helper's own relative paths start from its own folder.
+
+You can edit Lua helpers and animation text in the Studio. Export syntax-checks `entry.lua` and every added Lua helper. You can add up to 32 files, each up to 4 MiB, for a total of 12 MiB.
 
 Generated Lua uses the guided settings by default. If custom Lua is active, switch back to generated Lua or use **Replace with generated Lua** after changing guided settings.
 
+## Make an augment
+
+1. Choose **Try an Augment starter** to open Boost Patch, which adds 40 HP and one buster attack level. Use **New augment** for a blank project.
+2. Enter the stat changes. Choose whether it can be equipped as a customizer block, a Switch Drive, or both. For a Drive, pick the body slot. For a block, draw its shape, choose its colours, and set its copy limit. Use **Add shape** to give it a second layout.
+3. Under **Compatibility and interactions**, you can restrict an augment to Navis with specific tags or assign byproduct augments. Set a Navi’s tags in its **Details** tab.
+4. Save and install from **Review & export**. In HubOS, open **Navi → Blocks** or **Navi → Drives** when that equipment system is enabled. Selecting both equipment types lets you equip a block and a Drive at the same time, so their boosts stack.
+
+HubOS applies these stat changes from the package settings. For custom battle effects, the optional Lua editor starts with `augment_init(augment)`.
+
 ## Install the package in HubOS
 
-1. Click **Export package**. The ZIP contains the HubOS mod, with `package.toml` and `entry.lua` at its root.
-2. In HubOS, go to **Config → Open Mods Folder**. Inside the folder that opens, put the extracted files in `players/<package-id>/` for a Navi or `cards/<package-id>/` for a chip. The manifest should sit directly in that package folder. The review screen displays the destination.
+1. In HubOS, choose **Config → Open Mods Folder**. This shows the folder the game reads its mods from.
+2. In **Review & export**, click **Install into HubOS**, select that **mods** folder, and allow the browser to write there. The Studio validates the same files as ZIP export before installing. The button is available in browsers that support local folder access, such as Chrome and Chromium.
 3. Restart HubOS. Choose the Navi from Character Select, or look for the chip in the Library and build a folder with it in Decks.
+
+To update a mod you installed through the Studio, make your edits and click **Install into HubOS** again. The Studio can update its own installation from the same browser profile and Studio address, and asks before doing so. It checks the files before updating. If the folder was installed manually or changed outside the Studio, use a different package ID to install alongside it.
+
+To share the mod or install it manually, click **Export package**. Inside the mods folder, extract its contents into `players/<package-id>/` for a Navi, `cards/<package-id>/` for a chip, or `augments/<package-id>/` for an augment. The manifest should sit directly in that package folder.
 
 The editor uses the local folder format from the HubOS client, and its ZIP layout follows the Man and Shotgun packages linked by the official getting-started guide. Animation validation covers the documented battle states and attachment points, the directional overworld states, and the IDLE and TALK mugshots.
 

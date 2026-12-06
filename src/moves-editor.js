@@ -1,6 +1,8 @@
 import { battleStates, parseAnimation } from './animation.js';
 import { acceptedImages } from './image-import.js';
-import { formStates, maxForms, moveEffects, newForm, newMove, triggers } from './navi-moves.js';
+import {
+  battleFormTriggers, formStates, maxBattleForms, maxForms, moveEffects, newBattleForm, newForm, newMove, triggers,
+} from './navi-moves.js';
 import { poseLabel } from './sprite-frames.js';
 import { button, element } from './ui.js';
 
@@ -115,21 +117,36 @@ export function renderNaviMoves(content, project, artSource, { changed, previewS
   const base = element('div', undefined, 'move-section');
   for (const trigger of Object.keys(triggers)) base.append(attackEditor(project.moves, trigger, artwork));
   content.append(base, element('h2', 'Transformations', 'section-heading'),
-    element('p', 'Players choose a form from HubOS’s form list during Card Select. Give it a transformed idle pose, then add other poses or override its attacks.', 'muted'));
+    element('p', 'Build up to eight forms on one Navi. Give each a transformed idle pose, then add other poses or override its attacks.', 'muted'));
 
-  const forms = element('div', undefined, 'move-section');
-  const add = button('Add transformation', () => {
-    project.forms.push(newForm());
-    changed();
-    renderForms(project.forms.length - 1);
-    forms.lastElementChild?.querySelector('input')?.focus();
-  }, 'primary');
+  function formGroup(entries, battleTriggered) {
+    const max = battleTriggered ? maxBattleForms : maxForms;
+    const description = battleTriggered
+      ? 'Set an HP threshold, time in battle, or a Special button trigger. Each form can activate once per battle and replaces the current form. Ready forms activate in list order when the Navi is free, at least one second apart.'
+      : 'Players choose these forms from HubOS’s Form Select menu. Each form can have different poses and attacks.';
+    const section = element('section', undefined, 'move-section');
+    const cards = element('div', undefined, 'move-section');
+    const count = element('small');
+    const add = button(battleTriggered ? 'Add battle-triggered form' : 'Add menu form', () => {
+      if (entries.length >= max) return;
+      const trigger = Object.keys(battleFormTriggers).find((key) => !entries.some((form) => form.trigger?.kind === key)) ?? 'health';
+      entries.push(battleTriggered ? newBattleForm(trigger) : newForm());
+      changed();
+      renderForms(entries.length - 1);
+      cards.lastElementChild?.querySelector('input')?.focus();
+    }, 'primary');
+    section.append(element('h3', battleTriggered ? 'Battle-triggered forms' : 'Menu forms'),
+      element('p', description, 'muted'), count, cards, add);
+    renderForms();
+    return section;
 
-  function renderForms(openIndex = -1) {
-    forms.replaceChildren();
-    add.disabled = project.forms.length >= maxForms;
-    add.textContent = add.disabled ? 'Maximum of ' + maxForms + ' transformations reached' : 'Add transformation';
-    project.forms.forEach((form, index) => {
+    function renderForms(openIndex = -1) {
+      cards.replaceChildren(...entries.map((form, index) => renderForm(form, index, openIndex)));
+      add.disabled = entries.length >= max;
+      count.textContent = entries.length + ' of ' + max + ' slots used';
+    }
+
+    function renderForm(form, index, openIndex) {
       const card = element('details', undefined, 'form-editor');
       card.open = openIndex === index;
       const heading = element('summary', form.name.trim() || 'Transformation ' + (index + 1));
@@ -142,41 +159,65 @@ export function renderNaviMoves(content, project, artSource, { changed, previewS
         }, { maxLength: 40 }),
         input('Description (optional)', form.description, (value) => { form.description = value; changed(); }, { maxLength: 180 }),
       );
-      const art = element('div', undefined, 'form-editor-portrait');
-      const file = element('input');
-      file.hidden = true;
-      file.type = 'file';
-      file.accept = acceptedImages;
-      file.setAttribute('aria-label', 'Transformation portrait image');
-      const portraitContainer = element('div', undefined, 'button-row');
-      const image = element('img');
-      image.alt = 'Transformation portrait';
-
-      function updatePortrait() {
-        portraitContainer.replaceChildren(button(form.portrait ? 'Replace portrait image' : 'Import portrait image', () => file.click()), file);
-        image.hidden = !form.portrait;
-        if (form.portrait) {
-          image.src = form.portrait.data;
-          portraitContainer.append(button('Use generated portrait', () => {
-            delete form.portrait;
-            updatePortrait();
+      body.append(identity);
+      if (battleTriggered) {
+        const triggerFields = element('div', undefined, 'move-settings');
+        const choices = Object.entries(battleFormTriggers).map(([key, config]) => [key, config.label]);
+        const selector = select('Battle trigger', [['', 'Choose a trigger'], ...choices], form.trigger.kind, (kind) => {
+          form.trigger.kind = kind;
+          form.trigger.value = battleFormTriggers[kind]?.initial ?? null;
+          changed();
+          renderTriggerDetails();
+        });
+        function renderTriggerDetails() {
+          triggerFields.replaceChildren();
+          const config = Object.hasOwn(battleFormTriggers, form.trigger.kind) ? battleFormTriggers[form.trigger.kind] : undefined;
+          if (!config) return;
+          if (config.unit) triggerFields.append(input(config.unit, form.trigger.value, (value) => {
+            form.trigger.value = value;
             changed();
-          }, 'text-button'));
+          }, { type: 'number', min: config.min, max: config.max }));
+          triggerFields.append(element('small', config.help));
         }
-      }
-      file.addEventListener('change', async () => {
-        const selected = file.files[0];
-        file.value = '';
-        if (!selected) return;
-        const portrait = await upload(selected);
-        if (!portrait || !card.isConnected) return;
-        form.portrait = portrait;
+        renderTriggerDetails();
+        body.append(selector, triggerFields);
+      } else {
+        const art = element('div', undefined, 'form-editor-portrait');
+        const file = element('input');
+        file.hidden = true;
+        file.type = 'file';
+        file.accept = acceptedImages;
+        file.setAttribute('aria-label', 'Transformation portrait image');
+        const portraitContainer = element('div', undefined, 'button-row');
+        const image = element('img');
+        image.alt = 'Transformation portrait';
+
+        function updatePortrait() {
+          portraitContainer.replaceChildren(button(form.portrait ? 'Replace portrait image' : 'Import portrait image', () => file.click()), file);
+          image.hidden = !form.portrait;
+          if (form.portrait) {
+            image.src = form.portrait.data;
+            portraitContainer.append(button('Use generated portrait', () => {
+              delete form.portrait;
+              updatePortrait();
+              changed();
+            }, 'text-button'));
+          }
+        }
+        file.addEventListener('change', async () => {
+          const selected = file.files[0];
+          file.value = '';
+          if (!selected) return;
+          const portrait = await upload(selected);
+          if (!portrait || !card.isConnected) return;
+          form.portrait = portrait;
+          updatePortrait();
+          changed();
+        });
         updatePortrait();
-        changed();
-      });
-      updatePortrait();
-      art.append(image, portraitContainer, element('small', 'Portraits fit the 72 × 16 Form Select row. With no image, the studio uses the transformed idle pose and form name.'));
-      body.append(identity, art);
+        art.append(image, portraitContainer, element('small', 'Portraits fit the 72 × 16 Form Select row. With no image, the studio uses the transformed idle pose and form name.'));
+        body.append(art);
+      }
       const formAttacks = element('details');
       const optional = element('details');
       const overrides = element('div', undefined, 'move-section');
@@ -203,15 +244,14 @@ export function renderNaviMoves(content, project, artSource, { changed, previewS
         if (artwork.has(form.states.CHARACTER_IDLE)) previewState(form.states.CHARACTER_IDLE);
       }, 'text-button'), optional, formAttacks, button('Remove transformation', () => {
         if (!confirm('Remove this transformation from the project? Its sprite states stay in the artwork.')) return;
-        project.forms.splice(index, 1);
+        entries.splice(index, 1);
         changed();
         renderForms();
         add.focus();
       }, 'text-button'));
       card.append(heading, body);
-      forms.append(card);
-    });
+      return card;
+    }
   }
-  renderForms();
-  content.append(forms, add);
+  content.append(formGroup(project.forms, false), formGroup(project.battleForms, true));
 }

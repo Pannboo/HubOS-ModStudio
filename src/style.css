@@ -319,3 +319,58 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
   image-rendering: pixelated;
 }
 .example-project > div { display: grid; gap: .55rem; justify-items: start; }
+
+.move-section > .primary { justify-self: start; }
+#editor > section.move-section + section.move-section {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+
+.package-files {
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  padding: .9rem;
+}
+.package-files[open] { display: grid; gap: .8rem; }
+.package-files[open] > summary { justify-self: start; }
+.package-files button { justify-self: start; }
+.package-file {
+  display: grid;
+  gap: .45rem;
+  padding-block: .65rem;
+  border-bottom: 1px solid var(--line);
+}
+.package-file code { overflow-wrap: anywhere; }
+.package-file textarea { width: 100%; margin-top: .55rem; }
+
+.install > button { margin: .45rem 0 .8rem; }
+.install > details { margin-top: .35rem; }
+
+.block-shapes { display: grid; gap: .7rem; }
+.block-grid {
+  --block-fill: var(--accent);
+  width: min(100%, 17rem);
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.block-grid[data-color="red"] { --block-fill: #f6817f; }
+.block-grid[data-color="green"] { --block-fill: #83cf8f; }
+.block-grid[data-color="blue"] { --block-fill: #7caeff; }
+.block-grid[data-color="pink"] { --block-fill: #f09cce; }
+.block-grid[data-color="yellow"] { --block-fill: #efd46d; }
+.block-grid[data-color="orange"] { --block-fill: #ffa573; }
+.block-grid[role="img"][data-color="white"] { --block-fill: #e8effa; }
+.block-cell {
+  display: block;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--surface-dark);
+}
+.block-cell[data-centre] { border: 2px dashed var(--muted); }
+.block-cell[aria-pressed="true"], .block-cell[data-filled] { background: var(--block-fill); }
+.block-cell:hover[aria-pressed="true"] { background: var(--block-fill); filter: brightness(1.2); }
+.block-cell[aria-pressed="true"][data-centre], .block-cell[data-filled][data-centre] { border-color: var(--surface-dark); }
+.augment-stat-preview { margin: 0; padding-left: 1.2rem; }

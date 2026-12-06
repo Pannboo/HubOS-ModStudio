@@ -1,4 +1,4 @@
-import { formAnimationName, formPortraitName, hasGuidedMoves, needsPulse } from './navi-moves.js';
+import { battleFormAnimationName, formAnimationName, formPortraitName, hasGuidedMoves, needsPulse } from './navi-moves.js';
 
 export const presets = {
   shot: { label: 'Straight shot', help: 'Travels forward and stops at the first target. Uses the chip’s damage, elements and hit flags.' },
@@ -13,17 +13,20 @@ function luaText(value) {
   }) + '"';
 }
 
-function moveCode(move, trigger, object, spaces = '    ') {
-  if (!move) return '';
-  return `
-${trigger === 'special' ? spaces + object + ':set_special_on_input(true)\n' : ''}${spaces}${object}.${trigger}_attack_func = function()
+function moveCode(move, trigger, object, spaces = '    ', wrapSpecial = false) {
+  const special = trigger === 'special';
+  if (!move && !(special && wrapSpecial)) return '';
+  const callback = move && `function()
 ${spaces}    return custom_attack(player, "${move.effect}", ${luaText(move.state)}, ${move.frame}, ${move.power}, ${move.flinch})
-${spaces}end
+${spaces}end`;
+  const handler = special && wrapSpecial ? `with_battle_transform(${callback || ''})` : callback;
+  return `
+${special ? spaces + object + ':set_special_on_input(true)\n' : ''}${spaces}${object}.${trigger}_attack_func = ${handler}
 `;
 }
 
 function customAttackLua(project) {
-  return (needsPulse(project) ? projectileLua : '') + `local function strike_tile(user, hit_props, tile)
+  return (needsPulse(project) ? projectileLua(project) : '') + `local function strike_tile(user, hit_props, tile)
     if not tile or tile:is_edge() then return end
     local spell = Spell.new(user:team())
     spell:set_facing(user:facing())
@@ -71,8 +74,71 @@ end
 `;
 }
 
+const battleTransformLua = `local function battle_transformations(player)
+    local forms = {}
+    local elapsed = 0
+    local next_activation = 0
+    local special_requested
+    local special_ready = false
+
+    local watcher = player:create_component(Lifetime.ActiveBattle)
+    watcher.on_update_func = function()
+        elapsed = elapsed + 1
+        local hp = player:health()
+        if hp <= 0 then return end
+        if elapsed < next_activation or player:has_actions() or player:is_moving() or player:is_inactionable() then
+            return
+        end
+
+        for _, entry in ipairs(forms) do
+            local ready = (entry.trigger == "health" and hp * 100 <= player:max_health() * entry.value)
+                or (entry.trigger == "timer" and elapsed >= entry.value * 60)
+                or (entry == special_requested and special_ready)
+            if not entry.used and ready then
+                entry.used = true
+                if entry == special_requested then
+                    special_requested = nil
+                    special_ready = false
+                end
+                next_activation = elapsed + 60
+                entry.form:activate()
+                return
+            end
+        end
+    end
+
+    local function with_battle_transform(fallback)
+        return function()
+            if not special_requested and player:health() > 0 then
+                for _, entry in ipairs(forms) do
+                    if entry.trigger == "special" and not entry.used then
+                        special_requested = entry
+                        special_ready = false
+
+                        -- Reserve the button press and swap the art after this action has ended.
+                        local action = Action.new(player, "CHARACTER_IDLE")
+                        action:override_animation_frames({ { 1, 6 } })
+                        action:on_execute(function() special_ready = true end)
+                        action:on_end(function()
+                            if not special_ready then special_requested = nil end
+                        end)
+                        return action
+                    end
+                end
+            end
+            if fallback then return fallback() end
+        end
+    end
+
+    return forms, with_battle_transform
+end
+
+`;
+
 function playerLua(project) {
   const forms = project.forms ?? [];
+  const battleForms = project.battleForms ?? [];
+  const buttonTrigger = battleForms.some((form) => form.trigger.kind === 'special');
   const moves = project.moves ?? {};
   const normal = moveCode(moves.normal, 'normal', 'player') || `
     player.normal_attack_func = function()
@@ -84,23 +150,33 @@ function playerLua(project) {
         return Buster.new(player, true, player:attack_level() * ${project.charge})
     end
 `;
-  const formCode = forms.map((form, index) => `
+
+  function createForm(form, index, battleTriggered = false) {
+    const path = battleTriggered ? battleFormAnimationName(index) : formAnimationName(index);
+    const info = battleTriggered
+      ? `        battle_forms[#battle_forms + 1] = { form = form, trigger = ${luaText(form.trigger.kind)}, value = ${form.trigger.value ?? 'nil'} }`
+      : `        form:set_description(${luaText([form.name.trim(), form.description.trim()].filter(Boolean).join("\n"))})
+        form:set_mugshot_texture(${luaText(formPortraitName(index))})`;
+    return `
     do
-        local form = player:create_form()
-        form:set_description(${luaText([form.name.trim(), form.description.trim()].filter(Boolean).join("\n"))})
-        form:set_mugshot_texture(${luaText(formPortraitName(index))})
+        local form = player:${battleTriggered ? 'create_hidden_form' : 'create_form'}()
+${info}
         form.on_activate_func = function()
-            set_battle_animation(player, "${formAnimationName(index)}")
+            set_battle_animation(player, "${path}")
         end
         form.on_deactivate_func = function()
             set_battle_animation(player, "battle.animation")
         end
-${Object.entries(form.moves).map(([trigger, move]) => moveCode(move, trigger, 'form', '        ')).join('')}    end
-`).join('');
+${Object.entries(form.moves).map(([trigger, move]) => moveCode(move, trigger, 'form', '        ', buttonTrigger)).join('')}    end
+`;
+  }
+
+  const formCode = forms.map((form, index) => createForm(form, index)).join('');
+  const battleFormCode = battleForms.map((form, index) => createForm(form, index, true)).join('');
 
   return `local BATTLE_TEXTURE = Resources.load_texture("battle.png")
 
-${hasGuidedMoves(project) ? customAttackLua(project) : ''}${forms.length ? `local function set_battle_animation(player, path)
+${hasGuidedMoves(project) ? customAttackLua(project) : ''}${battleForms.length ? battleTransformLua : ''}${forms.length || battleForms.length ? `local function set_battle_animation(player, path)
     player:load_animation(path)
     local animation = player:animation()
     animation:set_state("CHARACTER_IDLE")
@@ -112,12 +188,13 @@ end
     player:load_animation("battle.animation")
     player:set_height(${project.height})
     player:set_charge_position(0, -${Math.round(project.height * 0.55)})
-${normal}${charged}${moveCode(moves.special, 'special', 'player')}${formCode}end
+${battleForms.length ? '    local battle_forms, with_battle_transform = battle_transformations(player)\n' : ''}${normal}${charged}${moveCode(moves.special, 'special', 'player', '    ', buttonTrigger)}${formCode}${battleFormCode}end
 `;
 }
 
 export function generateLua(project) {
   if (project.kind === 'player') return playerLua(project);
+  if (project.kind === 'augment') return 'function augment_init(augment)\nend\n';
   if (project.preset === 'heal') {
     return `function card_init(user, props)
     local action = Action.new(user, "CHARACTER_IDLE")
@@ -169,7 +246,7 @@ function card_init(user, props)
 end
 `;
   }
-  return projectileLua + `function card_init(user, props)
+  return projectileLua(project) + `function card_init(user, props)
     local action = Action.new(user, "CHARACTER_SHOOT")
     action:override_animation_frames({ { 1, 3 }, { 2, 4 }, { 3, 3 }, { 4, 12 } })
     action:on_anim_frame(2, function() fire_projectile(user, HitProps.from_card(props, user:context())) end)
@@ -178,7 +255,7 @@ end
 `;
 }
 
-const projectileLua = `local PULSE_TEXTURE = Resources.load_texture("pulse.png")
+const projectileLua = (project) => `local PULSE_TEXTURE = Resources.load_texture("pulse.png")
 
 local function fire_projectile(user, hit_props)
     local direction = user:facing()
@@ -189,7 +266,8 @@ local function fire_projectile(user, hit_props)
     spell:set_facing(direction)
     spell:set_hit_props(hit_props)
     spell:set_texture(PULSE_TEXTURE)
-    spell:set_offset(-4, -14)
+    ${project.assets?.pulse ? `local sprite = spell:sprite()
+    spell:set_offset(-math.floor(sprite:width() / 2), -12 - math.floor(sprite:height() / 2))` : 'spell:set_offset(-4, -14)'}
     spell.on_collision_func = function() spell:delete() end
 
     local elapsed = 0

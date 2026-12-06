@@ -1,7 +1,7 @@
 import { animationIssues, battleStates, parseAnimation } from './animation.js';
 import { acceptedImages, loadRaster } from './image-import.js';
 import { openSheetPicker } from './sheet-picker.js';
-import { getAnimation, readPng } from './project.js';
+import { defaultProjectile, getAnimation, readPng } from './project.js';
 import {
   colorHex, drawLine, fillRegion, frameFromTemplate, hasInk, makeFrames,
   fillEmptyPoses, packFrames, poseLabel, readColor, recolorFrames, resizeFrame, reusePose, rgba,
@@ -96,14 +96,18 @@ function imagePicker(description, onLoad, onError) {
 }
 
 export async function openSpriteWorkshop(project, slot, apply) {
-  const original = project.assets[slot.key];
+  const projectile = slot.key === 'pulse';
+  const original = project.assets[slot.key] ?? (projectile ? defaultProjectile : undefined);
   let sheet;
   if (original) {
     const image = await decodeImage(original.data);
     sheet = imageCanvas(image.naturalWidth, image.naturalHeight).getContext('2d', { willReadFrequently: true });
     sheet.drawImage(image, 0, 0);
   }
-  const source = sheet ? getAnimation(project, slot.key, sheet.canvas) : frameFromTemplate(slot.key).source;
+  const source = projectile
+    ? `animation state="PROJECTILE"
+frame w="${sheet.canvas.width}" h="${sheet.canvas.height}" duration="1f"`
+    : sheet ? getAnimation(project, slot.key, sheet.canvas) : frameFromTemplate(slot.key).source;
   let states = makeFrames(source, sheet && ((...bounds) => sheet.getImageData(...bounds).data));
   const baseState = { battle: 'CHARACTER_IDLE', overworld: 'IDLE_D', mug: 'IDLE' }[slot.key];
   let state = states.has(baseState) ? baseState : states.keys().next().value;
@@ -125,7 +129,8 @@ export async function openSpriteWorkshop(project, slot, apply) {
   dialog.setAttribute('aria-labelledby', 'workshop-title');
   const title = element('h2', 'Sprite Workshop · ' + slot.label);
   title.id = 'workshop-title';
-  const basics = element('p', 'Start with the idle pose. Copy it into another state and change a few pixels to make it move.', 'muted');
+  const basics = element('p', projectile ? 'Draw or recolour the sprite used by straight-projectile moves.' :
+    'Start with the idle pose. Copy it into another state and change a few pixels to make it move.', 'muted');
   const status = element('p', undefined, 'workshop-status');
   status.setAttribute('role', 'status');
   function message(text, error = false) {
@@ -146,6 +151,7 @@ export async function openSpriteWorkshop(project, slot, apply) {
   const stateInfo = element('small');
   const options = element('select');
   for (const [key, [name]] of Object.entries(TOOLS)) {
+    if (projectile && (key === 'point' || key === 'origin')) continue;
     const option = element('option', name);
     option.value = key;
     options.append(option);
@@ -238,9 +244,10 @@ export async function openSpriteWorkshop(project, slot, apply) {
       message('Custom state added. Apply the artwork to make it available in Moves & forms.');
     }),
   );
-  sidebar.append(label('Animation state', stateSelect), stateInfo, label('Tool', options), toolHelp,
-    label('Drawing color', color), swatches, history, grid.wrapper, onion.wrapper,
-    button('Load tracing image', () => traceFile.click(), 'text-button'), traceFile, clearTrace);
+  if (!projectile) sidebar.append(label('Animation state', stateSelect), stateInfo);
+  sidebar.append(label('Tool', options), toolHelp, label('Drawing color', color), swatches, history, grid.wrapper);
+  if (!projectile) sidebar.append(onion.wrapper);
+  sidebar.append(button('Load tracing image', () => traceFile.click(), 'text-button'), traceFile, clearTrace);
   if (slot.key === 'battle') sidebar.append(custom);
 
   const canvas = imageCanvas(300, 300);
@@ -282,7 +289,8 @@ export async function openSpriteWorkshop(project, slot, apply) {
     playback = requestAnimationFrame(tick);
     play.textContent = 'Stop preview';
   });
-  stage.append(surface, strip, play);
+  stage.append(surface);
+  if (!projectile) stage.append(strip, play);
 
   const anchors = element('select');
   const anchorLabels = { BUSTER: 'Buster mount', ENDPOINT: 'Effect starting point', HAND: 'Holding hand' };
@@ -308,7 +316,8 @@ export async function openSpriteWorkshop(project, slot, apply) {
       }
       if ((w < frame().w || h < frame().h) && hasInk(frame()) && !confirm('A smaller canvas can crop pixels. Resize this pose?')) return;
       setFrame(resizeFrame(frame(), w, h));
-    }), flipX.wrapper, flipY.wrapper);
+    }));
+  if (!projectile) resize.append(flipX.wrapper, flipY.wrapper);
   const duplicate = button('Duplicate frame', () => {
     const frames = [...states.get(state)];
     frames.splice(index + 1, 0, frame());
@@ -361,10 +370,13 @@ export async function openSpriteWorkshop(project, slot, apply) {
       canvas.focus();
     }),
   );
-  inspector.append(element('h3', 'Edit frame'), duplicate, remove, copy, paste,
-    button('Import image into frame', () => poseFile.click()), poseFile, gridImport,
-    label('Duration (game frames)', duration),
-    element('h3', 'Positioning'), shift, label('Attachment', anchors), anchorHelp, customPoint, resize);
+  inspector.append(element('h3', projectile ? 'Edit sprite' : 'Edit frame'));
+  if (!projectile) inspector.append(duplicate, remove, copy, paste);
+  inspector.append(button(projectile ? 'Import sprite image' : 'Import image into frame', () => poseFile.click()), poseFile);
+  if (!projectile) inspector.append(gridImport, label('Duration (game frames)', duration));
+  inspector.append(element('h3', 'Positioning'), shift);
+  if (!projectile) inspector.append(label('Attachment', anchors), anchorHelp, customPoint);
+  inspector.append(resize);
 
   const extras = toggle('Use the idle pose for any missing overworld, mugshot and selection artwork', true, () => {});
   extras.wrapper.hidden = slot.key !== 'battle' || ['overworld', 'mug', 'preview'].every((key) => project.assets[key]);
@@ -374,7 +386,9 @@ export async function openSpriteWorkshop(project, slot, apply) {
   const footer = element('div', undefined, 'workshop-footer');
   const saveOptions = element('div', undefined, 'workshop-save-options');
   saveOptions.append(fillMissing.wrapper, extras.wrapper);
-  footer.append(status, saveOptions, button('Cancel', () => close()), button('Apply artwork', save, 'primary'));
+  footer.append(status);
+  if (!projectile) footer.append(saveOptions);
+  footer.append(button('Cancel', () => close()), button('Apply artwork', save, 'primary'));
   dialog.append(title, basics, view, footer);
   dialog.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
   const guardDraft = (event) => {
@@ -463,7 +477,7 @@ export async function openSpriteWorkshop(project, slot, apply) {
     }));
     if (points.includes(attachment)) anchors.value = attachment;
     anchors.disabled = !points.length;
-    options.querySelector('[value="point"]').disabled = anchors.disabled;
+    if (!projectile) options.querySelector('[value="point"]').disabled = anchors.disabled;
     if (anchors.disabled && tool === 'point') setTool('pencil');
     anchorHelp.textContent = points.length ? 'Use Place attachment on the canvas. The yellow mark is the alignment anchor.' : 'Use Place anchor to align the feet with the floor.';
     width.value = pose.w;
@@ -511,7 +525,7 @@ export async function openSpriteWorkshop(project, slot, apply) {
       ctx.strokeStyle = color;
       ctx.strokeRect(x * paintScale + 0.5, y * paintScale + 0.5, paintScale - 1, paintScale - 1);
     }
-    marker(pose.originx, pose.originy, '#ffcc54');
+    if (!projectile) marker(pose.originx, pose.originy, '#ffcc54');
     for (const point of pose.points.values()) marker(point.x, point.y, '#4dffde');
     if (keyboardCursor) marker(keyboardCursor.x, keyboardCursor.y, '#fff');
   }
@@ -604,6 +618,17 @@ export async function openSpriteWorkshop(project, slot, apply) {
 
   function save() {
     try {
+      if (projectile) {
+        const sprite = frame();
+        if (sprite.w > 128 || sprite.h > 128) throw new Error('Use a sprite up to 128 × 128 pixels.');
+        if (!hasInk(sprite)) throw new Error('Draw or import a visible projectile sprite.');
+        const image = imageCanvas(sprite.w, sprite.h);
+        putPixels(image.getContext('2d'), sprite);
+        const asset = artAsset(image, 'projectile-workshop.png');
+        dialog.close();
+        apply({ asset, extras: {}, warnings: [] });
+        return;
+      }
       const idle = states.get(baseState)?.find(hasInk);
       if (!original && ![...states.values()].some((frames) => frames.some(hasInk))) {
         throw new Error('Draw or paste at least one visible pose before applying.');
