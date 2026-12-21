@@ -6,6 +6,8 @@ export const battleStates = {
   BUSTER: { count: 4, point: 'ENDPOINT', pointFrames: 4 },
   CHARACTER_SWING_HAND: { count: 4, optional: true },
   CHARACTER_SWING_HILT: { count: 4, optional: true, point: 'ENDPOINT', pointFrames: 4 },
+  BLADE: { count: 4, optional: true },
+  SHIELD: { count: 1, optional: true },
   CHARACTER_THROW: { count: 5, optional: true, point: 'HAND', pointFrames: 2 },
 };
 
@@ -107,6 +109,11 @@ export function writeAnimation(states) {
 export function animationTemplate(slot, width, height, starter = false) {
   const cell = { x: 0, y: 0, w: width, h: height, originx: Math.floor(width / 2), originy: height - 1 };
   const pose = (index) => starter ? { ...cell, x: index * 40, w: 40, h: 40, originx: 18, originy: 35 } : cell;
+  if (['emotions', 'tile', 'enemy', 'background'].includes(slot)) {
+    const name = slot === 'enemy' ? 'CHARACTER_IDLE' : 'DEFAULT';
+    if (slot !== 'enemy') { cell.originx = 0; cell.originy = 0; }
+    return 'animation state="' + name + '"\n' + writeFrame(cell, 8) + '\n';
+  }
   if (slot === 'overworld') {
     return overworldStates.map((state) => 'animation state="' + state + '"\n' + writeFrame(cell, 8)).join('\n\n') + '\n';
   }
@@ -124,7 +131,7 @@ export function animationTemplate(slot, width, height, starter = false) {
     CHARACTER_SWING_HILT: [0, 3, 5, 0],
     CHARACTER_THROW: [0, 3, 5, 1, 0],
   };
-  return Object.entries(battleStates).map(([name, spec]) => {
+  return Object.entries(battleStates).filter(([key]) => !['BLADE', 'SHIELD'].includes(key)).map(([name, spec]) => {
     const frames = poses[name] ?? Array(spec.count).fill(0);
     const content = frames.map((index, i) => {
       let frame = pose(index);
@@ -171,7 +178,7 @@ export function animationIssues(slot, parsed, width, height) {
       }
     }
   } else {
-    const expected = slot === 'overworld' ? overworldStates : mugStates;
+    const expected = { overworld: overworldStates, mug: mugStates, enemy: ['CHARACTER_IDLE'], emotions: ['DEFAULT'], tile: ['DEFAULT'], background: ['DEFAULT'] }[slot] ?? [];
     for (const name of expected) {
       if (!parsed.states.get(name)?.length) errors.push('Missing animation state ' + name + '.');
     }

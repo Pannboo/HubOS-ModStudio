@@ -1,10 +1,32 @@
 # HubOS Mod Studio
 
-A local editor for playable Navis, battle chips and augments. The Studio runs in your browser and keeps your projects and imported art on your device.
+Make a playable Navi, battle chip, augment, encounter, status, battle panel, menu background, shared library or mod pack. Use the desktop app to run practice battles, or use the standalone browser edition for editing and exports. Both keep your work on your device.
 
-## Start the studio
+## Your first mod
 
-For the portable version, download `HubOS-Mod-Studio-Portable.zip`, extract it, and open `HubOS Mod Studio.html` in Chrome or Chromium. You can open the Lumen Kestrel example from the Studio or download the playable mod separately. [Latest release](https://github.com/Pannboo/HubOS-ModStudio/releases/latest)
+On Windows x64, extract the whole **HubOS-Mod-Studio-Windows-x64.zip** and open **HubOS Mod Studio.exe** inside. Keep the other files in place. The Linux x64 desktop build uses **HubOS Mod Studio**. For editing in a browser, extract **HubOS-Mod-Studio-Portable.zip** and open **HubOS Mod Studio.html** in Chrome or Chromium.
+
+No server or coding experience is needed. If a saved project opens, select **Starter projects**.
+
+1. Choose **Make my first mod → Playable Navi**. Enter a name and click **Next**. The Studio gives your mod its own ID.
+2. Pick an element, armour colour and charged attack. Try **5 in the menu + 3 in battle** to get eight editable transformations. Choose **Base form only** to start simpler.
+3. Click **Next → Create my mod**. This saves a project with original sprites and opens **Review & export**. On desktop, choose **Test in HubOS**. For permanent use choose **Install into HubOS** or **Download mod ZIP** and restart the game.
+4. To change the look, open **Artwork → Draw battle sprite sheet**. Click **+ Layer**, pick a colour and draw a badge. Duplicate the frame, move that layer up a pixel and play the animation. **Apply artwork** returns it to the project. **Save project** keeps it in this app or browser profile.
+5. In **Moves & forms**, change the charged attack or give one transformation an element of its own. Stop the previous test and click **Test in HubOS** again to try a change. The Studio builds the game scripts for you. You can leave **Advanced Lua** alone.
+
+**Keep an editable backup.** In **Review & export**, choose **Download editable project**. Open the resulting `.hubos.json` with **Open project file** to continue on another computer. The game ZIP contains flattened PNGs and scripts. It cannot restore the editable layers.
+
+This local build was checked against [HubOS 0.114.4](https://github.com/Hub-OS/Hub-OS/releases/tag/0.114.4). The [published Studio release](https://github.com/Pannboo/HubOS-ModStudio/releases/latest) may have fewer features.
+
+## Test in the desktop app
+
+1. Download [HubOS for Windows and Linux](https://github.com/Hub-OS/Hub-OS/releases/latest) and extract it separately. The game is not included in the Studio ZIP. Choose **Choose game** and point to **hub_os.exe** on Windows or **hub_os** on Linux, beside the game's `resources` folder. The Studio remembers this location.
+2. Open a project and click **Test in HubOS**. This tests the current draft including applied artwork. It uses the same package checks as export. The Studio starts the game in a separate window with muted audio, a temporary save and a fresh mods folder. Only test projects and game executables you trust.
+3. Press Space, open **Sim** and select **Prism Drill** or the encounter you made. Press Enter then Space at Card Select. Use the arrows to move, Shift to shoot and F for Special. On an eight-form starter, F triggers the last transformation on its first press.
+4. For chip, panel and status tests, the practice Navi uses F to try the effect. For augments, equip your boost under Navi first. Resource packs appear in the menu at the chosen time of day. Libraries and packs only supply data to other mods.
+5. Choose **Stop test** or close the game. Temporary data is discarded. Save your project to keep your edits.
+
+Linked packages need to be saved in this Studio profile. Each referenced ID should match one saved project. For external dependencies you cannot import, use ZIP export and install alongside those mods in your usual game instead. The practice opponent, temporary Navi and F shortcut stay out of the exported mod.
 
 ### Run from source
 
@@ -15,14 +37,23 @@ npm ci
 npm run dev
 ```
 
-Open the local address printed in the terminal. Use the same browser profile and address to access previously saved projects. The development server binds to localhost. To test the production build, run `npm run build` followed by `npm run preview`.
+Open the local address printed in the terminal. Use the same browser profile and address to access previously saved projects. The development server binds to localhost. To test the production build, run `npm run build` followed by `npm run preview`. Run `npm run portable` to create a standalone HTML file and a ZIP with source, licences and instructions in `dist/`. Run it after the regular build, which clears that folder.
 
-## Make a mod
+For desktop builds, first run `npm run portable`. Download the corresponding unmodified runtime from [Electron v45.8.2](https://github.com/electron/electron/releases/tag/v45.8.2). With Python 3, run one of these commands. The packager verifies the archive against its release checksum.
+
+```sh
+python3 scripts/build-desktop.py win32 electron-v45.8.2-win32-x64.zip
+python3 scripts/build-desktop.py linux electron-v45.8.2-linux-x64.zip
+```
+
+The executable folder and distribution ZIP are written to `dist/`. These development packages are unsigned.
+
+## Start from a template or blank project
 
 1. Choose **Try a Navi starter** or **Try a Chip starter** to open an example with original pixel art. Use **New Navi** or **New chip** for a blank project. Give your mod a unique package ID such as `yourname.player.circuit` or `yourname.card.pulse`.
-2. Set the stats in **Details**. Navis have starting HP, battle height and buster multipliers. Chips have codes, class, elements, folder limits and a behaviour preset. Choose straight shot, wide strike or recovery.
+2. Set the stats in **Details**. Navis have starting HP, battle height and buster multipliers. Chips have codes, class, elements, folder limits and a behaviour preset. Choose straight shot, wide strike, recovery or change panel.
 3. In **Artwork**, replace the PNGs and check the preview. A chip icon must be 14 × 14 pixels. For a Navi, each animation slot has a single-pose template and can use an imported HubOS `.animation` file. Pick a state in the preview to see its frames. A single-pose template repeats the image across the states so you can test before drawing a full sprite sheet.
-4. Optional. Open **Lua** and turn on **Use a custom entry.lua**. The studio starts it from the generated script. Keep a global `player_init(player)` or `card_init(user, props)` and declare any HubOS library dependencies you use. Export compiles the Lua to check syntax. HubOS runs the script and resolves its libraries.
+4. Optional. Open **Advanced Lua** and turn on **Use a custom entry.lua**. The studio starts it from the generated script. Keep a global `player_init(player)` or `card_init(user, props)` and declare any HubOS library dependencies you use. Export compiles the Lua to check syntax. HubOS runs the script and resolves its libraries.
 5. Click **Save project** to return to your draft later. In **Review & export**, use **Download editable project** to back it up as an asset-inclusive `.hubos.json` file. Use **Open project file** to edit it again.
 
 Image imports support up to 2048 × 2048 pixels and 4 MiB per file. The studio works with its own editable project files and imports individual PNG and animation files from other projects.
@@ -41,11 +72,32 @@ Choose **Starter projects → Open Kestrel example**. This opens an editable cop
 
 The easiest starting point is **Try a Navi starter → Artwork → Draw battle sprite sheet**.
 
-1. Choose a drawing color, select **Swap color**, then click part of the armor. Every matching pixel in that sheet changes together. Use **Undo** to compare a few palettes. Battle, overworld, and mugshot artwork have separate sheets.
+1. Choose a drawing color, select **Swap color**, then click part of the armor. Choose whether to change the current animation, the current form when available, or the whole sheet. Form-specific changes affect its assigned poses. Shared poses still appear everywhere they are used. Hidden and locked layers stay unchanged. Use **Undo** to compare a few palettes. Battle, overworld, and mugshot artwork have separate sheets.
 2. Change the silhouette in **Idle** with Pencil, Eraser and Fill. Use **Load tracing image** to put your own sketch behind the grid, or **Import image into frame** to bring in a pose you have already drawn. The tracing reference stays in the editor.
 3. **Copy pose** and **Paste pose** between states, then change a small detail. For example, extend a hand in Shoot or tilt the head in Hit reaction. Use **Show previous pose**, **Duplicate frame**, and **Play animation** to check the movement. The pixel canvas also supports arrow keys and Space.
 4. Use **Place anchor** to keep the feet in the same spot between frames. Set the attachment point on Shoot, Throw and weapon poses so HubOS knows where to put the buster or other effects. Core attack and movement states have game-controlled timing.
 5. Click **Apply artwork**, then **Save project**. The workshop assembles the PNG and HubOS animation file. When starting blank, draw Idle first. The workshop can use it as a placeholder for undrawn poses and missing overworld, mugshot and selection artwork. Replace the placeholders as you go.
+
+### Work in layers and animate
+
+- Use up to 16 layers per sheet. Each frame has its own drawing on each layer. Try separate layers for armour, hair and effects. Name, lock, hide, reorder or change opacity from the layer panel. Deleting a layer removes it across the sheet. Use **Undo** if you make a mistake.
+- Use **Sample pose** to pick up a palette from the current picture. Change the brush size, enable mirror drawing or use the line, rectangle and ellipse tools. **Select** lets you outline a region, then move or copy it using the arrow buttons.
+- Use **Grid and onion skin** to see faint copies of nearby frames. The timeline shows thumbnails and duration. Sixty game frames make a second. Preview speed and ping-pong affect playback in the editor only. To keep a reversed sequence in game, duplicate and reorder the frames.
+- Use **Add a custom state → Copy whole animation** to make an independent version of a pose sequence. Give it a new name such as `FLAME_IDLE`, swap colours, apply the artwork and assign it in **Moves & forms**.
+- Keyboard shortcuts include B for pencil, E for eraser, G for fill, I for colour picker, L for line, M for selection, and [ or ] for adjacent frames. Ctrl/Cmd+Z undoes an edit. Add Shift to redo it.
+
+### Import a whole Navi battle sheet
+
+1. Choose **New Navi**, give it a display name and open **Artwork → Smart Sprite Sheet Importer**. You can also open the importer from the battle Sprite Workshop.
+2. Drop a PNG, JPEG or WebP into the dialog, or click **Choose sprite sheet**. Use one animation per row with a little space between sprites. A transparent or plain backdrop works best. The Studio samples the outer edges and outlines the detected poses.
+3. Check the count and preview. If the background remains, turn on **Remove background**, pick its colour and adjust **Colour tolerance**. Lower the tolerance if details disappear. For touching sprites, try **Use a fixed grid** and set the rows and columns. For uneven margins or gaps, use **Import grid sprite sheet** in the workshop instead.
+4. Check each suggested move. The default order is Idle, Move, Shoot, Swing weapon, Hit reaction and Throw. These guesses use row order. Change the dropdown if your sheet is arranged differently. Choose **Skip row** to leave a move alone. Select existing transformation poses to edit a form. Short animations repeat the last pose to meet the game's minimum.
+5. Click a thumbnail to pause and inspect it. Use **Show attachment points** to check the yellow ground anchor and teal weapon markers. Poses share one scale, based on a typical height of 40 pixels. This keeps crouches short and leaves room for sword trails.
+   - Open **Compare resizing** to check any pose enlarged and at actual pixel size. Try 48 px if 40 px loses facial details. A larger height also makes your character bigger in battle.
+   - **Smooth** keeps soft edges. **Nearest pixel** samples the original colours directly. When shrinking, **Pixel art** sharpens outlines, makes edges fully opaque or transparent and limits the sheet to 32 shared colours. Check thin lines and translucent effects before choosing.
+   - Choose a style to preview it across all rows, or **Cancel** to keep your settings. Keep your original image for future resizes. Enlarging a previously imported frame cannot restore lost details.
+6. Choose **Import into Workshop**. This replaces the selected animations across layers and leaves other animations intact. Use **Undo** to reverse the import in one step. Refine the estimates with **Place anchor** or **Place attachment**, especially for airborne poses or weapons facing left.
+7. Click **Apply artwork** to generate the sheet and HubOS animation file. For a new Navi the workshop can reuse Idle for missing portraits and walking art. **Save project**, then choose **Moves & forms** to link attacks. For example, select a wide strike for Special, choose Swing weapon, and set the effect frame to the frame where the sword reaches forward. Try **Test in HubOS** in the desktop app.
 
 ### Start from your own image or sprite sheet
 
@@ -68,7 +120,7 @@ In **Artwork → Draw projectile sprite**, start from the default pulse and reco
 
 ### Include files for advanced Lua
 
-Open **Lua → Additional package files** to add Lua helpers, animation files, PNGs, or Ogg audio alongside the generated files. The path you enter is relative to `custom/`. For example, add `moves/restore.lua` and use `require("custom/moves/restore")` in `entry.lua`. A helper's own relative paths start from its own folder.
+Open **Advanced Lua → Additional package files** to add Lua helpers, animation files, PNGs, or Ogg audio alongside the generated files. The path you enter is relative to `custom/`. For example, add `moves/restore.lua` and use `require("custom/moves/restore")` in `entry.lua`. A helper's own relative paths start from its own folder.
 
 You can edit Lua helpers and animation text in the Studio. Export syntax-checks `entry.lua` and every added Lua helper. You can add up to 32 files, each up to 4 MiB, for a total of 12 MiB.
 
@@ -83,15 +135,30 @@ Generated Lua uses the guided settings by default. If custom Lua is active, swit
 
 HubOS applies these stat changes from the package settings. For custom battle effects, the optional Lua editor starts with `augment_init(augment)`.
 
+## Make a practice battle or linked mods
+
+Choose **Starter projects** for these tools. Each starter can be edited and saved independently.
+
+| Project | How to try it |
+| --- | --- |
+| Encounter | Place enemies on the right half of the grid, set HP, damage and time between shots, then draw their idle animation. Zero damage makes a practice dummy. Install and choose the encounter in Sim. Each encounter includes one enemy design that can appear several times. |
+| Status | Set a duration and choose whether to stop movement or attacks. Save, open a straight-shot or wide-strike chip and select the status under **Linked effects**. |
+| Battle panel | Set HP gained or lost on entry, lifetime and cleansing element. Save, then choose **Change panel** on a chip and select the panel. |
+| Resource pack | Draw the menu sky or import a 240 × 160 background. Choose a time of day. Enable the resource pack in Config and restart HubOS. Extra replacement files need the corresponding game paths relative to `resources/`. |
+| Library | Export artwork, an element and a power value. A custom script can read them via the library ID. |
+| Mod pack | Select saved dependencies or list their IDs. This creates a dependency list. Distribute the other packages alongside it. |
+
+For a chip that uses a status or panel, **install both mods**. If you change the linked mod’s ID or key, select it again on the chip before exporting. All 11 element settings are available, including None. The Studio covers guided patterns for the client. Custom enemy AI, new battle rules and unique script interactions may need Lua.
+
 ## Install the package in HubOS
 
 1. In HubOS, choose **Config → Open Mods Folder**. This shows the folder the game reads its mods from.
 2. In **Review & export**, click **Install into HubOS**, select that **mods** folder, and allow the browser to write there. The Studio validates the same files as ZIP export before installing. The button is available in browsers that support local folder access, such as Chrome and Chromium.
-3. Restart HubOS. Choose the Navi from Character Select, or look for the chip in the Library and build a folder with it in Decks.
+3. Restart HubOS. Choose the Navi from Character Select, or look for the chip in the Library and build a folder with it in Folders.
 
 To update a mod you installed through the Studio, make your edits and click **Install into HubOS** again. The Studio can update its own installation from the same browser profile and Studio address, and asks before doing so. It checks the files before updating. If the folder was installed manually or changed outside the Studio, use a different package ID to install alongside it.
 
-To share the mod or install it manually, click **Export package**. Inside the mods folder, extract its contents into `players/<package-id>/` for a Navi, `cards/<package-id>/` for a chip, or `augments/<package-id>/` for an augment. The manifest should sit directly in that package folder.
+To share the mod or install it manually, click **Export package**. Inside the mods folder, extract its contents into `players/<package-id>/` for a Navi, `cards/<package-id>/` for a chip, or `augments/<package-id>/` for an augment. For any project, **Install from the ZIP** shows the exact folder. The manifest should sit directly in that package folder.
 
 The editor uses the local folder format from the HubOS client, and its ZIP layout follows the Man and Shotgun packages linked by the official getting-started guide. Animation validation covers the documented battle states and attachment points, the directional overworld states, and the IDLE and TALK mugshots.
 
@@ -106,6 +173,7 @@ The editor uses the local folder format from the HubOS client, and its ZIP layou
 ```sh
 npm test
 npm run build
+npm run portable
 ```
 
 HubOS Mod Studio is distributed under [GPL-3.0](LICENSE).

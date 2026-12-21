@@ -21,7 +21,7 @@ export function poseLabel(state) {
 }
 
 export function frameFromTemplate(slot) {
-  const [w, h] = { battle: [40, 40], overworld: [32, 36], mug: [40, 48] }[slot];
+  const [w, h] = { battle: [40, 40], overworld: [32, 36], mug: [40, 48], emotions: [40, 16], tile: [40, 30], enemy: [40, 40], background: [240, 160] }[slot];
   return { w, h, source: animationTemplate(slot, w, h) };
 }
 

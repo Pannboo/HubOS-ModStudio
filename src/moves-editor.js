@@ -1,3 +1,4 @@
+import { elementChoices } from './elements.js';
 import { battleStates, parseAnimation } from './animation.js';
 import { acceptedImages } from './image-import.js';
 import {
@@ -98,6 +99,10 @@ export function renderNaviMoves(content, project, artSource, { changed, previewS
       fields.append(select('Effect frame', [['', 'Choose a frame'], ...frames.map((_, i) => [String(i + 1), 'Frame ' + (i + 1)])],
         move.frame ? String(move.frame) : '', (value) => { move.frame = Number(value) || null; changed(); }));
       if (move.effect !== 'heal') {
+        fields.append(select('Attack element', [['', 'Use active Navi element'], ...elementChoices], move.element, (value) => {
+          move.element = value;
+          changed();
+        }));
         const flinch = element('input');
         flinch.type = 'checkbox';
         flinch.checked = move.flinch;
@@ -159,7 +164,10 @@ export function renderNaviMoves(content, project, artSource, { changed, previewS
         }, { maxLength: 40 }),
         input('Description (optional)', form.description, (value) => { form.description = value; changed(); }, { maxLength: 180 }),
       );
-      body.append(identity);
+      body.append(identity, select('Form element', [['', 'Use base element'], ...elementChoices], form.element, (value) => {
+        form.element = value;
+        changed();
+      }));
       if (battleTriggered) {
         const triggerFields = element('div', undefined, 'move-settings');
         const choices = Object.entries(battleFormTriggers).map(([key, config]) => [key, config.label]);
@@ -221,7 +229,7 @@ export function renderNaviMoves(content, project, artSource, { changed, previewS
       const formAttacks = element('details');
       const optional = element('details');
       const overrides = element('div', undefined, 'move-section');
-      const overrideNames = ['CHARACTER_HIT', 'CHARACTER_MOVE', 'CHARACTER_SHOOT', 'BUSTER', 'CHARACTER_SWING_HAND', 'CHARACTER_SWING_HILT', 'CHARACTER_THROW'];
+      const overrideNames = ['CHARACTER_HIT', 'CHARACTER_MOVE', 'CHARACTER_SHOOT', 'BUSTER', 'CHARACTER_SWING_HAND', 'CHARACTER_SWING_HILT', 'CHARACTER_THROW', 'BLADE', 'SHIELD'];
       const setPose = (destination, value) => {
         if (value) form.states[destination] = value;
         else delete form.states[destination];

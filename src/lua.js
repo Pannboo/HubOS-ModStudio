@@ -1,6 +1,9 @@
+import { clientLua, enemyScript } from './client-packages.js';
+import { luaElement } from './elements.js';
 import { battleFormAnimationName, formAnimationName, formPortraitName, hasGuidedMoves, needsPulse } from './navi-moves.js';
 
 export const presets = {
+  panel: { label: 'Change panel', help: 'Change the panel in front of you to a saved custom panel. Install both mods.' },
   shot: { label: 'Straight shot', help: 'Travels forward and stops at the first target. Uses the chip’s damage, elements and hit flags.' },
   wide: { label: 'Wide strike', help: 'Hits the three panels in the column directly ahead of the user.' },
   heal: { label: 'Recovery', help: 'Restores the user’s HP up to their maximum.' },
@@ -17,7 +20,7 @@ function moveCode(move, trigger, object, spaces = '    ', wrapSpecial = false) {
   const special = trigger === 'special';
   if (!move && !(special && wrapSpecial)) return '';
   const callback = move && `function()
-${spaces}    return custom_attack(player, "${move.effect}", ${luaText(move.state)}, ${move.frame}, ${move.power}, ${move.flinch})
+${spaces}    return custom_attack(player, "${move.effect}", ${luaText(move.state)}, ${move.frame}, ${move.power}, ${move.flinch}${move.element ? ', ' + luaElement(move.element) : ''})
 ${spaces}end`;
   const handler = special && wrapSpecial ? `with_battle_transform(${callback || ''})` : callback;
   return `
@@ -38,7 +41,7 @@ function customAttackLua(project) {
     Field.spawn(spell, tile)
 end
 
-local function custom_attack(user, effect, state, frame, power, flinch)
+local function custom_attack(user, effect, state, frame, power, flinch, element)
     local action = Action.new(user, state)
     local function perform()
         if effect == "heal" then
@@ -48,7 +51,7 @@ local function custom_attack(user, effect, state, frame, power, flinch)
 
         local direction = user:facing()
         local hit_props = HitProps.new(power, flinch and Hit.Flinch or Hit.None,
-            user:element(), user:context(), Drag.None)${needsPulse(project) ? `
+            element or user:element(), user:context(), Drag.None)${needsPulse(project) ? `
         if effect == "shot" then
             fire_projectile(user, hit_props)
             return
@@ -162,10 +165,10 @@ function playerLua(project) {
         local form = player:${battleTriggered ? 'create_hidden_form' : 'create_form'}()
 ${info}
         form.on_activate_func = function()
-            set_battle_animation(player, "${path}")
+            set_battle_animation(player, "${path}")${form.element ? '\n            player:set_element(' + luaElement(form.element) + ')' : ''}
         end
         form.on_deactivate_func = function()
-            set_battle_animation(player, "battle.animation")
+            set_battle_animation(player, "battle.animation")${form.element ? '\n            player:set_element(' + luaElement(project.element) + ')' : ''}
         end
 ${Object.entries(form.moves).map(([trigger, move]) => moveCode(move, trigger, 'form', '        ', buttonTrigger)).join('')}    end
 `;
@@ -192,9 +195,41 @@ ${battleForms.length ? '    local battle_forms, with_battle_transform = battle_t
 `;
 }
 
+export function generateEnemyLua(project) {
+  return enemyScript(project, luaText);
+}
+
 export function generateLua(project) {
-  if (project.kind === 'player') return playerLua(project);
+  if (project.kind === 'player') {
+    const source = playerLua(project);
+    if (!project.practiceCard) return source;
+    const { id, code } = project.practiceCard;
+    return source + `
+local initialise = player_init
+function player_init(player)
+    initialise(player)
+    player:set_special_on_input(true)
+    player.special_attack_func = function()
+        return Action.from_card(player, CardProperties.from_package(${luaText(id)}, ${luaText(code)}))
+    end
+end
+`;
+  }
   if (project.kind === 'augment') return 'function augment_init(augment)\nend\n';
+  if (project.kind !== 'card') return clientLua(project, luaText);
+  if (project.preset === 'panel') {
+    return `function card_init(user, props)
+    local action = Action.new(user, "CHARACTER_IDLE")
+    action:override_animation_frames({ { 1, 18 } })
+    action:on_execute(function()
+        local tile = user:get_tile(user:facing(), 1)
+        local state = TileState[${luaText(project.tileKey)}]
+        if tile and not tile:is_edge() and state >= 0 then tile:set_state(state) end
+    end)
+    return action
+end
+`;
+  }
   if (project.preset === 'heal') {
     return `function card_init(user, props)
     local action = Action.new(user, "CHARACTER_IDLE")

@@ -1,5 +1,9 @@
 import kestrelExample from '../examples/lumen-kestrel.hubos.json';
 import './style.css';
+import { buildPlaytest, desktopControls } from './playtest.js';
+import { firstMod } from './first-mod.js';
+import { dependencyEditor, describeElement, linkedEffect, renderClientDetails } from './client-editor.js';
+import { moreKinds } from './client-packages.js';
 import { blockGrid, blockShapeEditor } from './augment-editor.js';
 import { augmentModes, augmentStats, blockColors, driveSlots, equipAsBlock, equipAsDrive } from './augments.js';
 import { prepareFormPortraits } from './form-portraits.js';
@@ -12,7 +16,7 @@ import { packageFilesEditor } from './package-files-editor.js';
 import { openSpriteWorkshop } from './sprite-workshop.js';
 import { button, element } from './ui.js';
 import { animationTemplate, parseAnimation } from './animation.js';
-import { generateLua, presets } from './lua.js';
+import { generateEnemyLua, generateLua, presets } from './lua.js';
 import { luaSyntaxError } from './lua-compiler.js';
 import {
   assetsFor, buildPackageFiles, classes, defaultProjectile, elements, entryLua, getAnimation, hitFlags,
@@ -25,7 +29,7 @@ import { savedProjects, saveProject } from './storage.js';
 const byId = (id) => document.getElementById(id);
 const main = byId('main');
 const preview = byId('preview');
-const tabs = { details: 'Details', artwork: 'Artwork', moves: 'Moves & forms', lua: 'Lua', check: 'Review & export' };
+const tabs = { details: 'Details', artwork: 'Artwork', moves: 'Moves & forms', lua: 'Advanced Lua', check: 'Review & export' };
 let project;
 let draftChanged = false;
 let activeTab = 'details';
@@ -38,6 +42,7 @@ let noticeTimer;
 let revision = 0;
 let syntaxMessage = '';
 let preparingPackage = false;
+const desktop = desktopControls(() => prepareAndDeliver(false, true), reportFailure);
 
 function announce(message, isError = false) {
   const notice = byId('notice');
@@ -89,7 +94,7 @@ function showProject(next, saved = false) {
   project = next;
   draftChanged = !saved;
   activeTab = 'details';
-  activeSlot = next.kind === 'player' ? 'battle' : 'preview';
+  activeSlot = next.kind === 'card' ? 'preview' : assetsFor(next.kind)[0]?.key;
   selectedState = undefined;
   paused = false;
   syntaxMessage = '';
@@ -101,27 +106,40 @@ function showProject(next, saved = false) {
 function createProject(kind, starter) {
   if (!canLeave()) return;
   const next = newProject(kind, crypto.randomUUID());
-  showProject(starter ? applyStarter(next) : next);
+  if (starter) applyStarter(next);
+  if (!starter || moreKinds[kind]) next.id = 'studio.' + kind + '.mod-' + next.key.slice(0, 8);
+  if (kind === 'status') next.flagName += next.key.slice(0, 6);
+  if (kind === 'tile_state') next.stateName += next.key.slice(0, 6);
+  showProject(next);
 }
 
 function renderWelcome() {
   main.replaceChildren();
   const welcome = element('section', undefined, 'welcome');
   welcome.append(
-    element('h1', 'Create a Navi, chip or augment'),
-    element('p', 'Start with a working example or build your own mod from scratch.', 'muted'),
+    element('h1', 'Make your first HubOS mod'),
+    element('p', 'Pick a name, colours and powers. The Studio fills in the artwork and game settings, then shows you how to play.', 'muted'),
+    button('Make my first mod', () => {
+      revision++;
+      main.replaceChildren(firstMod(async (draft) => {
+        showProject(draft);
+        switchTab('check');
+        byId('save').click();
+      }, renderWelcome));
+    }, 'primary start-guide'),
   );
   const choices = element('div', undefined, 'choices');
   for (const [kind, label, text] of [
     ['player', 'Navi', 'Create a playable character with battle sprites, a mugshot and a buster.'],
     ['card', 'Chip', 'Make a battle chip with your own artwork, stats and an attack or recovery effect.'],
     ['augment', 'Augment', 'Make a customizer block or Switch Drive that changes a Navi’s stats.'],
+    ...Object.entries(moreKinds).map(([key, entry]) => [key, entry.label, entry.help]),
   ]) {
     const card = element('article', undefined, 'panel');
     card.append(
       element('h2', label),
       element('p', text, 'muted'),
-      button('Try ' + (kind === 'augment' ? 'an ' : 'a ') + label + ' starter', () => createProject(kind, true), 'primary'),
+      button('Try ' + (/^[aeiou]/i.test(label) ? 'an ' : 'a ') + label + ' starter', () => createProject(kind, true), 'primary'),
       button('Start blank', () => createProject(kind, false), 'text-button'),
     );
     choices.append(card);
@@ -139,11 +157,12 @@ function renderWelcome() {
     }, 'primary'),
   );
   example.append(art, info);
-  welcome.append(example, choices);
+  welcome.append(example, element('h2', 'Explore projects'), choices);
   main.append(welcome);
 }
 
 function render() {
+  desktop?.refresh(project, preparingPackage);
   byId('export').disabled = !project || preparingPackage;
   byId('save').disabled = !project;
   if (!project) {
@@ -166,6 +185,7 @@ function render() {
   for (const [key, label] of Object.entries(tabs)) {
     if (key === 'moves' && project.kind !== 'player') continue;
     if (key === 'artwork' && !assetsFor(project.kind).length) continue;
+    if (key === 'lua' && project.kind === 'resource') continue;
     const tab = button(label, () => switchTab(key));
     if (key === activeTab) tab.setAttribute('aria-current', 'step');
     nav.append(tab);
@@ -258,17 +278,20 @@ function numberField(key, label, min, max, help) {
 function renderDetails(content) {
   const player = project.kind === 'player';
   const augment = project.kind === 'augment';
+  const other = moreKinds[project.kind];
+  const hasElement = ['player', 'card', 'encounter', 'tile_state', 'library'].includes(project.kind);
+  if (other) content.append(element('p', other.help, 'muted'));
   content.append(
     element('h2', 'Identity'),
     grid(
-      field('name', 'Display name', { maxLength: 40, placeholder: player ? 'Circuit' : augment ? 'Boost Patch' : 'Pulse' }),
+      field('name', 'Display name', { maxLength: 40, placeholder: modKinds[project.kind].untitled }),
       field('id', 'Package ID', { maxLength: 100, placeholder: 'yourname.' + project.kind + '.name', help: 'Use a unique ID so HubOS can tell your mod apart from others.' }),
       field('longName', 'Full name (optional)', { maxLength: 100, help: 'Used in search.' }),
-      ...(augment ? [] : [field('element', 'Element', { choices: elements })]),
+      ...(hasElement ? [describeElement(field('element', project.kind === 'tile_state' ? 'Cleansing element' : 'Element', { choices: elements }), project)] : []),
     ),
     field('description', 'Short description', { maxLength: 180, multiline: true, help: 'Shown in the package preview.' }),
-    field('longDescription', 'Long description (optional)', { maxLength: 1200, multiline: true }),
-    element('h2', modKinds[project.kind].label + ' stats', 'section-heading'),
+    ...(!other ? [field('longDescription', 'Long description (optional)', { maxLength: 1200, multiline: true })] : []),
+    element('h2', modKinds[project.kind].label + (other ? ' settings' : ' stats'), 'section-heading'),
   );
 
   if (player) {
@@ -288,6 +311,9 @@ function renderDetails(content) {
     content.append(bonuses, field('tags', 'Navi tags (optional)', {
       help: 'Add comma-separated tags if you want augments to be able to target this Navi.',
     }));
+  } else if (other) {
+    renderClientDetails(content, project, { field, grid, numberField, checkbox, changed: touch });
+    if (project.kind === 'resource') content.append(packageFilesEditor(project, touch));
   } else if (augment) {
     renderAugmentDetails(content);
   } else {
@@ -304,9 +330,9 @@ function renderDetails(content) {
       field('secondaryElement', 'Secondary element', { choices: elements }),
     ];
     if (project.preset === 'heal' || project.customLua) stats.unshift(numberField('recover', 'HP restored', 0, 9999));
-    if (project.preset !== 'heal' || project.customLua) stats.unshift(numberField('damage', 'Damage', 0, 9999));
+    if (['wide', 'shot'].includes(project.preset) || project.customLua) stats.unshift(numberField('damage', 'Damage', 0, 9999));
     content.append(grid(...stats));
-    if (project.preset !== 'heal' || project.customLua) {
+    if (['wide', 'shot'].includes(project.preset) || project.customLua) {
       const flags = element('fieldset');
       flags.append(element('legend', 'Hit effects'));
       for (const flag of hitFlags) {
@@ -316,9 +342,21 @@ function renderDetails(content) {
       }
       content.append(flags);
     }
+    if (project.preset !== 'heal') content.append(linkedEffect(project, touch));
+    const options = element('details');
+    const choices = [['auto', 'Game default'], ['yes', 'Yes'], ['no', 'No']];
+    options.append(element('summary', 'More chip settings'), grid(
+      field('regular', 'Allow as regular chip', { choices }), field('canBoost', 'Allow damage boosts', { choices }),
+      field('canCharge', 'Allow charging', { choices }), field('tags', 'Chip tags (comma separated)')),
+      checkbox('Hide from the library', project.hidden, checked => { project.hidden = checked; }),
+      checkbox('Conceal from opponents', project.conceal, checked => { project.conceal = checked; }),
+      checkbox('Skip time freeze intro', project.skipIntro, checked => { project.skipIntro = checked; }),
+      checkbox('Prevent time freeze counter', project.preventCounter, checked => { project.preventCounter = checked; }));
+    content.append(options);
     content.append(checkbox('Freeze time while the chip plays', project.timeFreeze, (checked) => { project.timeFreeze = checked; }));
   }
-  content.append(augment
+  if (project.kind !== 'resource') content.append(dependencyEditor(project, touch));
+  content.append(!assetsFor(project.kind).length
     ? button('Continue to review', () => switchTab('check'), 'primary next')
     : button('Continue to artwork', () => switchTab('artwork'), 'primary next'));
 }
@@ -411,7 +449,7 @@ function renderArtwork(content) {
   const player = project.kind === 'player';
   content.append(
     element('h2', 'Artwork'),
-    element('p', player ? 'Draw or recolor poses in the Sprite Workshop, or import PNGs and HubOS animation files.' : 'Import a 14 × 14 icon and the larger artwork shown in the chip preview.', 'muted'),
+    element('p', 'Choose Draw to edit a sprite in layers, or import an image. Apply artwork to keep it in this project.', 'muted'),
   );
   const slots = assetsFor(project.kind);
   for (const slot of slots) {
@@ -427,38 +465,45 @@ function renderArtwork(content) {
       details.append(element('small', slot.key === 'pulse' ? 'Using the default pulse' : 'No image imported'));
     }
     const controls = element('div', undefined, 'asset-controls');
-    if (slot.animated || slot.key === 'pulse') {
-      const workshop = button('Draw ' + slot.label.toLowerCase(), async () => {
-        const owner = project;
-        workshop.disabled = true;
-        try {
-          await openSpriteWorkshop(owner, slot, ({ asset: edited, animation, extras, state, warnings }) => {
-            if (project !== owner) return;
-            Object.assign(project.assets, extras, { [slot.key]: edited });
-            if (slot.animated) project.animations[slot.key] = animation;
-            touch();
-            selectArtwork(slot.key);
-            selectedState = state;
-            renderContent();
-            renderPreview();
-            const notice = warnings.length ? 'Artwork applied with animation notes. Check Review & export.' :
-              'Artwork applied. Save the project to keep it on this device.';
-            announce(notice);
-            byId('editor').querySelector('[data-workshop="' + slot.key + '"]')?.focus();
-          });
-        } catch (error) {
-          reportFailure(error);
-        } finally {
-          workshop.disabled = false;
-        }
-      }, 'primary');
-      workshop.dataset.workshop = slot.key;
-      controls.append(workshop);
-    }
-    controls.append(fileButton((asset ? 'Replace ' : 'Import ') + slot.label + (player || slot.key === 'pulse' ? ' image' : ' PNG'), player || slot.key === 'pulse' ? acceptedImages : '.png,image/png', async (file) => {
+    async function editArt(smart) {
       const owner = project;
-      const result = await importRaster(file);
+      workshop.disabled = true;
+      if (importSheet) importSheet.disabled = true;
+      try {
+        await openSpriteWorkshop(owner, slot, ({ asset: edited, animation, extras, state, warnings }) => {
+          if (project !== owner) return;
+          Object.assign(project.assets, extras, { [slot.key]: edited });
+          if (slot.animated) project.animations[slot.key] = animation;
+          touch();
+          selectArtwork(slot.key);
+          selectedState = state;
+          renderContent();
+          renderPreview();
+          const notice = warnings.length ? 'Artwork applied with animation notes. Check Review & export.' :
+            'Artwork applied. Save the project to keep it on this device.';
+          announce(notice);
+          byId('editor').querySelector('[data-workshop="' + slot.key + '"]')?.focus();
+        }, smart);
+      } catch (error) {
+        reportFailure(error);
+      } finally {
+        workshop.disabled = false;
+        if (importSheet) importSheet.disabled = false;
+      }
+    }
+    const workshop = button('Draw ' + slot.label.toLowerCase(), () => editArt(false), 'primary');
+    const importSheet = slot.key === 'battle' && button('Smart Sprite Sheet Importer', () => editArt(true), 'primary');
+    if (importSheet) {
+      details.append(element('small', 'Have a sheet with several moves? Smart import finds the frames, clears a plain background and fits your Navi to the battlefield.'));
+      controls.append(importSheet);
+    }
+    workshop.dataset.workshop = slot.key;
+    controls.append(workshop);
+    controls.append(fileButton((asset ? 'Replace ' : 'Import ') + slot.label + ' image', acceptedImages, async (file) => {
+      const owner = project;
+      const result = await importRaster(file, slot.key === 'icon' ? slot.size : undefined);
       if (project !== owner) return;
+      if (owner.assets[slot.key]?.studio && !confirm('Replace the image and its editable layers?')) return;
       owner.assets[slot.key] = result;
       touch();
       selectArtwork(slot.key);
@@ -470,8 +515,9 @@ function renderArtwork(content) {
         button('Preview ' + slot.label, () => { selectArtwork(slot.key); renderPreview(); }, 'text-button'),
         button('Download PNG', () => downloadImage(asset), 'text-button'),
       );
-      if (slot.optional) controls.append(button(slot.key === 'pulse' ? 'Use default pulse' : 'Remove emblem', () => {
+      if (slot.optional) controls.append(button(slot.key === 'pulse' ? 'Use default pulse' : 'Remove ' + slot.label.toLowerCase(), () => {
         delete project.assets[slot.key];
+        delete project.animations[slot.key];
         touch();
         renderContent();
         renderPreview();
@@ -481,6 +527,7 @@ function renderArtwork(content) {
     if (slot.animated && asset) row.append(animationControls(slot, asset));
     content.append(row);
   }
+  if (player) content.append(button('Continue to moves & forms', () => switchTab('moves'), 'primary next'));
   content.append(button('Review package', () => switchTab('check'), 'primary next'));
 }
 
@@ -494,6 +541,13 @@ function animationControls(slot, asset) {
   text.spellcheck = false;
   text.rows = 8;
   text.addEventListener('input', () => {
+    if (asset.studio) {
+      if (!confirm('Editing the animation source will flatten this sheet’s layers. Continue?')) {
+        text.value = getAnimation(project, slot.key, dimensions);
+        return;
+      }
+      delete asset.studio;
+    }
     project.animations[slot.key] = text.value;
     touch();
     selectArtwork(slot.key);
@@ -508,6 +562,7 @@ function animationControls(slot, asset) {
       if (project !== owner) return;
       text.value = animation.replace(/^\uFEFF/, '');
       text.dispatchEvent(new Event('input'));
+      if (text.value !== animation.replace(/^\uFEFF/, '')) return;
       const count = parseAnimation(text.value).states.size;
       announce('Imported ' + count + ' animation state(s).');
     }),
@@ -541,11 +596,22 @@ function renderLua(content) {
 
     container.replaceChildren(
       element('p', project.customLua
-        ? 'HubOS runs this script in battle. Keep the global ' + modKinds[project.kind].entry + ' entry point.'
+        ? (modKinds[project.kind].entry ? 'Keep the global ' + modKinds[project.kind].entry + ' entry point.' : 'Return the data or functions that other mods will use.')
         : 'The studio generates this script from your project settings.', 'muted'),
       text,
     );
     if (project.customLua) {
+      if (project.kind === 'encounter') {
+        if (!project.enemyLua) project.enemyLua = generateEnemyLua(project);
+        const enemy = field('enemyLua', 'Enemy script', { multiline: true });
+        enemy.querySelector('textarea').className = 'code';
+        container.append(enemy, button('Reset enemy script', () => {
+          if (!confirm('Replace the enemy script with the guided version?')) return;
+          project.enemyLua = generateEnemyLua(project);
+          touch();
+          updateLua();
+        }));
+      }
       container.append(
         field('libraries', 'Library package IDs (optional)', { help: 'Separate dependencies with commas. Install those libraries in HubOS before using the mod.' }),
         button('Replace with generated Lua', () => {
@@ -565,14 +631,42 @@ function renderCheck(content) {
   const { errors, warnings } = inspect(project);
   if (syntaxMessage) errors.unshift(syntaxMessage);
   content.append(element('h2', 'Package checks'));
+  if (project.customLua) content.append(element('p', 'Custom Lua is active. Switch it off in Advanced Lua to use the guided script.', 'muted'));
   if (errors.length) {
     content.append(element('p', 'Fix these items before exporting.', 'check-error'));
     const items = element('ul', undefined, 'check-list');
-    for (const error of errors) items.append(element('li', error));
+    for (const error of errors) {
+      const row = element('li', error + ' ');
+      const tab = error.includes('Lua') || error.startsWith('Additional files') ? 'lua'
+        : assetsFor(project.kind).some(slot => error.startsWith(slot.label + ' ·')) ? 'artwork'
+        : project.kind === 'player' && /form|shot|Special button/i.test(error) ? 'moves' : 'details';
+      const target = project.kind === 'resource' && tab === 'lua' ? 'details' : tab;
+      row.append(button('Open ' + tabs[target], () => switchTab(target), 'text-button'));
+      items.append(row);
+    }
     content.append(items);
   } else {
     const checks = project.kind === 'augment' ? 'Project checks passed.' : 'Metadata and artwork checks passed.';
-    content.append(element('p', checks + ' Export also checks Lua syntax.', 'check-ready'));
+    content.append(element('p', checks + ' Your mod is ready to install or download.', 'check-ready'));
+    const test = moreKinds[project.kind]?.tryIt ?? {
+      player: 'In HubOS, select your Navi from Navi → Navis. Open Sim to test a battle. Press up from the top row of Card Select to try menu forms.',
+      card: 'Find the chip in Library, then add it to your folder in Folders. Try it in Sim.',
+      augment: 'Open Navi → Blocks or Navi → Drives to equip the boost.',
+    }[project.kind];
+    if (desktop) content.append(element('p', 'To try this draft, click Test in HubOS at the top. No installation is needed. The game opens muted with a separate save.'));
+    content.append(element('p', test));
+    if (project.kind === 'player') {
+      const guide = element('details', undefined, 'install');
+      guide.append(element('summary', 'Try your first sprite and attack edit'),
+        element('p', 'Open Artwork → Draw battle sprite sheet. Select Idle, add a layer, choose a colour and draw a small badge. Duplicate the frame and move the badge up one pixel. Press Play animation to see it bob.'),
+        element('p', 'Choose Apply artwork, then Save project. In Moves & forms, choose a charged attack and change its damage. Return here to install the new version.'),
+        button('Edit my artwork', () => switchTab('artwork')), button('Edit moves & forms', () => switchTab('moves')));
+      content.append(guide);
+    }
+    if (project.kind === 'card' && (project.preset === 'panel' || (project.preset !== 'heal' && project.statusId))) {
+      content.append(element('p', 'Install the linked mod too. Its package ID is ' + (project.preset === 'panel' ? project.tileId : project.statusId) + '.', 'muted'));
+    }
+    content.append(button('Download mod ZIP', () => prepareAndDeliver(false), 'primary next'));
   }
   if (warnings.length) {
     const items = element('ul', undefined, 'check-list muted');
@@ -624,8 +718,8 @@ function renderPreview() {
     if (changes.childElementCount) preview.append(changes);
     return;
   }
-  const player = project.kind === 'player';
   const slots = assetsFor(project.kind);
+  if (!slots.length) { preview.hidden = true; return; }
   const title = element('h2', 'Asset preview');
   const select = element('select');
   select.setAttribute('aria-label', 'Asset to preview');
@@ -696,10 +790,11 @@ function renderPreview() {
       });
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (frame && !frame.blank) {
-        const originX = slot.key === 'mug' ? frame.w / 2 : frame.originx;
-        const originY = slot.key === 'mug' ? frame.h / 2 : frame.originy;
+        const centred = ['mug', 'emotions', 'tile', 'background'].includes(slot.key);
+        const originX = centred ? frame.w / 2 : frame.originx;
+        const originY = centred ? frame.h / 2 : frame.originy;
         ctx.save();
-        ctx.translate(canvas.width / 2, slot.key === 'mug' ? canvas.height / 2 : canvas.height * 0.76);
+        ctx.translate(canvas.width / 2, centred ? canvas.height / 2 : canvas.height * 0.76);
         ctx.scale(frame.flipX ? -1 : 1, frame.flipY ? -1 : 1);
         ctx.drawImage(image, frame.x, frame.y, frame.w, frame.h, -originX * scale, -originY * scale, frame.w * scale, frame.h * scale);
         ctx.restore();
@@ -713,7 +808,12 @@ function renderPreview() {
 }
 
 function downloadProject() {
-  download(JSON.stringify(project, null, 2), (project.id.match(/^[\w.-]+$/) ? project.id : 'studio-project') + '.hubos.json', 'application/json');
+  const data = JSON.stringify(project);
+  if (new Blob([data]).size > maxProjectBytes) {
+    announce('The editable file exceeds 96 MiB. Save on this device or reduce the artwork size before downloading.', true);
+    return;
+  }
+  download(data, (project.id.match(/^[\w.-]+$/) ? project.id : 'studio-project') + '.hubos.json', 'application/json');
 }
 
 byId('new-player').addEventListener('click', () => createProject('player', false));
@@ -773,12 +873,28 @@ function showExportIssues(message = '') {
 }
 
 function updatePackageButtons() {
+  desktop?.refresh(project, preparingPackage);
   byId('export').disabled = !project || preparingPackage;
   const install = byId('install-mod');
   if (install) install.disabled = preparingPackage || install.dataset.canInstall === 'false';
 }
 
-async function prepareAndDeliver(install) {
+async function compileFiles(snapshot) {
+  const result = inspect(snapshot);
+  if (result.errors.length) throw new Error(snapshot.name + ' · ' + result.errors[0]);
+  const scripts = snapshot.kind === 'resource' ? [] : [['entry.lua', entryLua(snapshot)]];
+  for (const [path, bytes] of Object.entries(result.extraFiles)) {
+    if (path.endsWith('.lua')) scripts.push([path, readPackageText(bytes)]);
+  }
+  for (const [path, source] of scripts) {
+    const error = await luaSyntaxError(source);
+    if (error) throw new Error('Lua syntax · ' + path + ' · ' + error);
+  }
+  Object.assign(result.extraFiles, await prepareFormPortraits(snapshot, result.animations.battle));
+  return buildPackageFiles(snapshot, result);
+}
+
+async function prepareAndDeliver(install, playtest = false) {
   if (!project || preparingPackage) return;
   const snapshot = structuredClone(project);
   const startRevision = revision;
@@ -800,28 +916,23 @@ async function prepareAndDeliver(install) {
       }
     }
     if (!isCurrent()) return;
-    const result = inspect(snapshot);
-    if (result.errors.length) { showExportIssues(); return; }
-    const scripts = [['entry.lua', entryLua(snapshot)]];
-    for (const [path, bytes] of Object.entries(result.extraFiles)) {
-      if (path.endsWith('.lua')) scripts.push([path, readPackageText(bytes)]);
-    }
-    for (const [path, source] of scripts) {
-      const error = await luaSyntaxError(source);
-      if (!isCurrent()) break;
-      if (error) { showExportIssues('Lua syntax · ' + path + ' · ' + error); return; }
-    }
-    if (!isCurrent()) {
-      announce('The project changed during validation. Try again to use the latest edits.', true);
+    let files;
+    try {
+      files = await compileFiles(snapshot);
+    } catch (error) {
+      if (isCurrent()) showExportIssues(inspect(snapshot).errors.length ? '' : error.message);
       return;
     }
-    Object.assign(result.extraFiles, await prepareFormPortraits(snapshot, result.animations.battle));
     if (!isCurrent()) {
       announce('The project changed while preparing the package. Try again to use the latest edits.', true);
       return;
     }
-
-    const files = buildPackageFiles(snapshot, result);
+    if (playtest) {
+      const packages = await buildPlaytest(snapshot, files, await savedProjects(), compileFiles);
+      if (!isCurrent()) throw new Error('The project changed. Click Test in HubOS to try your latest edits.');
+      await desktop.launch(snapshot, packages);
+      return;
+    }
     if (install) {
       const outcome = await installMod(mods, snapshot, files, {
         confirmUpdate: (destination) => confirm('Update the Studio-installed mod at mods/' + destination + '?'),
@@ -857,5 +968,5 @@ window.addEventListener('beforeunload', (event) => {
 
 render();
 refreshProjects().then((items) => {
-  if (!project && items.length) showProject(shapeProject(items[0], items[0].key), true);
+  if (revision === 0 && !project && items.length) showProject(shapeProject(items[0], items[0].key), true);
 }).catch(reportFailure);

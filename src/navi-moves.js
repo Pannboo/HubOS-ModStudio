@@ -1,3 +1,4 @@
+import { elements } from './elements.js';
 import { animationIssues, battleStates, parseAnimation, writeAnimation } from './animation.js';
 
 export const triggers = { normal: 'Normal shot', charged: 'Charged shot', special: 'Special button' };
@@ -24,11 +25,11 @@ export const formAnimationName = (index) => 'form-' + (index + 1) + '.animation'
 export const formPortraitName = (index) => 'form-' + (index + 1) + '.png';
 
 export function newMove(effect) {
-  return { effect, state: moveEffects[effect].state, frame: 1, power: effect === 'heal' ? 50 : 30, flinch: false };
+  return { effect, element: '', state: moveEffects[effect].state, frame: 1, power: effect === 'heal' ? 50 : 30, flinch: false };
 }
 
 export function newForm() {
-  return { name: '', description: '', states: {}, moves: {} };
+  return { name: '', description: '', element: '', states: {}, moves: {} };
 }
 
 export function newBattleForm(trigger) {
@@ -42,6 +43,7 @@ function normalizeMoves(input) {
     if (!move || !Object.hasOwn(moveEffects, move.effect)) continue;
     moves[trigger] = {
       ...newMove(move.effect),
+      element: typeof move.element === 'string' ? move.element : '',
       state: typeof move.state === 'string' ? move.state : '',
       frame: typeof move.frame === 'number' ? move.frame : null,
       power: typeof move.power === 'number' ? move.power : null,
@@ -56,6 +58,7 @@ export function normalizeNaviMoves(input, readPng) {
     const result = newForm();
     result.name = typeof form?.name === 'string' ? form.name : '';
     result.description = typeof form?.description === 'string' ? form.description : '';
+    result.element = typeof form?.element === 'string' ? form.element : '';
     result.moves = normalizeMoves(form?.moves);
     for (const state of Object.keys(battleStates)) {
       const source = form?.states?.[state];
@@ -127,6 +130,7 @@ export function inspectNaviMoves(project, source, png) {
         errors.push(title + ' · Give every frame in ' + move.state + ' a positive duration in the Sprite Workshop.');
       }
       if (inherited[trigger] === move) continue;
+      if (move.element && !elements.includes(move.element)) errors.push(title + ' · Choose an attack element.');
       if (!Number.isInteger(move.power) || move.power < 1 || move.power > 9999) {
         errors.push(title + ' · Set damage or recovery to a whole number from 1 to 9999.');
       }
@@ -147,6 +151,7 @@ export function inspectNaviMoves(project, source, png) {
         }
       }
     }
+    if (form.element && !elements.includes(form.element)) errors.push(title + ' · Choose a form element.');
     if (!form.name.trim()) errors.push(title + ' · Enter a name.');
     if (!form.states.CHARACTER_IDLE) errors.push(title + ' · Choose a transformed idle pose.');
     else if (states.get(form.states.CHARACTER_IDLE)?.every((frame) => frame.blank)) {

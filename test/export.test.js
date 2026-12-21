@@ -169,3 +169,90 @@ test('guided attacks validate frames on the base sheet and on transformed poses'
   assert(errors.some((message) => message.includes('Special button · Choose an effect frame')));
   assert(errors.some((message) => message.includes('CHARACTER_IDLE refers to a missing state')));
 });
+
+test('nested encounters, statuses, panels, libraries and dependency packs export valid scripts', async () => {
+  const engine = await new LuaFactory().getLuaModule();
+  for (const kind of ['encounter', 'status', 'tile_state', 'library', 'pack']) {
+    const project = newProject(kind, 'test');
+    project.id = 'studio.test.' + kind;
+    project.name = 'Example';
+    if (kind === 'encounter') {
+      project.formation = '4,1 6,3';
+      project.assets = { enemy: png(40, 40), preview: png(60, 60) };
+    }
+    if (kind === 'tile_state') project.assets.tile = png(40, 30);
+    if (kind === 'library') project.assets.preview = png(30, 30);
+    if (kind === 'pack') project.dependencies.cards = 'test.chip, test.chip';
+    const files = unzipSync(buildPackage(shapeProject(JSON.parse(JSON.stringify(project)), 'copy')));
+    const manifest = strFromU8(files['package.toml']);
+    assert.match(manifest, new RegExp('category = "' + kind + '"'));
+    if (kind === 'encounter') {
+      assert.match(manifest, /characters = .*studio.test.encounter.enemy/);
+      assert.match(strFromU8(files['entry.lua']), /spawn_at\(4,1\).*spawn_at\(6,3\)/s);
+      for (const path of ['enemy/entry.lua', 'enemy/pulse.png', 'enemy/enemy.png', 'enemy/enemy.animation']) assert(files[path]);
+      project.formation = '2,2';
+      assert.throws(() => buildPackage(project), /Formation/);
+    }
+    if (kind === 'status') assert.match(manifest, /blocks_mobility = true/);
+    if (kind === 'tile_state') assert.match(manifest, /animation_path = "tile.animation"/);
+    if (kind === 'pack') assert.match(manifest, /cards = \["test.chip"\]/);
+    for (const [path, bytes] of Object.entries(files)) {
+      if (!path.endsWith('.lua')) continue;
+      const state = engine.luaL_newstate();
+      try {
+        assert.equal(engine.luaL_loadstring(state, strFromU8(bytes)), 0, kind + ' ' + path);
+      } finally {
+        engine.lua_close(state);
+      }
+    }
+  }
+});
+
+test('resource overrides include only selected menu periods and reject duplicate files', () => {
+  const project = newProject('resource', 'test');
+  Object.assign(project, { id: 'studio.test.menu', name: 'Sky', assets: { background: png(240, 160) } });
+  const files = unzipSync(buildPackage(project));
+  const dir = 'resources/scenes/main_menu/BACKGROUNDS/';
+  assert.equal(files['entry.lua'], undefined);
+  for (const period of ['MORNING', 'DAY', 'SUNSET', 'NIGHT']) {
+    assert(files[dir + period + '.png']);
+    assert.match(strFromU8(files[dir + period + '.animation']), /state="DEFAULT"/);
+  }
+  project.period = 'DAY';
+  assert.equal(Object.keys(unzipSync(buildPackage(project))).length, 3);
+  project.packageFiles.push({ path: 'scenes/main_menu/backgrounds/day.animation', data: btoa('duplicate') });
+  assert.throws(() => buildPackage(project), /already supplied/);
+});
+
+test('changing a chip preset switches its effect and dependency together', () => {
+  const project = fixture('card');
+  Object.assign(project, { statusId: 'studio.snare', statusKey: 'Snare', canBoost: 'no', tileKey: 'Garden', tileId: 'studio.garden' });
+  const manifest = () => strFromU8(unzipSync(buildPackage(project))['package.toml']);
+  assert.match(manifest(), /hit_flags = \["Snare"\]/);
+  assert.match(manifest(), /statuses = \["studio.snare"\]/);
+  assert.match(manifest(), /can_boost = false/);
+  project.preset = 'panel';
+  assert.doesNotMatch(manifest(), /Snare|statuses/);
+  assert.match(manifest(), /tile_states = \["studio.garden"\]/);
+  assert.match(strFromU8(unzipSync(buildPackage(project))['entry.lua']), /TileState\["Garden"\]/);
+  project.tileId = '';
+  assert.throws(() => buildPackage(project), /Panel/);
+});
+
+test('Navi emotion animation, elemental forms and attack overrides survive a project round trip', () => {
+  const project = fixture('player');
+  project.element = 'aqua';
+  project.assets.emotions = png(40, 16);
+  project.moves.normal = { effect: 'shot', state: 'CHARACTER_SHOOT', frame: 2, power: 20, element: 'break' };
+  project.animations.battle = animationTemplate('battle', 32, 40) + '\nanimation state="LEAF"\nframe w="32" h="40" duration="8f"\n';
+  project.forms = [{ name: 'Leaf', description: 'Leaf form', states: { CHARACTER_IDLE: 'LEAF' }, moves: {}, element: 'wood' }];
+  const files = unzipSync(buildPackage(shapeProject(project, 'copy')));
+  assert.match(strFromU8(files['package.toml']), /emotions_texture_path = "emotions.png"/);
+  assert.match(strFromU8(files['emotions.animation']), /state="DEFAULT"/);
+  const lua = strFromU8(files['entry.lua']);
+  assert.match(lua, /Element.Break/);
+  assert.match(lua, /set_element\(Element.Wood\)/);
+  assert.match(lua, /set_element\(Element.Aqua\)/);
+  project.forms[0].element = 'invalid';
+  assert.throws(() => buildPackage(project), /Choose a form element/);
+});

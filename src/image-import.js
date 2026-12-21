@@ -30,8 +30,21 @@ export async function loadRaster(file) {
   }
 }
 
-export async function importRaster(file) {
+export async function importRaster(file, fit) {
   const { canvas, type } = await loadRaster(file);
+  if (fit && (canvas.width !== fit[0] || canvas.height !== fit[1])) {
+    const [width, height] = fit;
+    const scale = Math.min(width / canvas.width, height / canvas.height);
+    const w = Math.max(1, Math.round(canvas.width * scale));
+    const h = Math.max(1, Math.round(canvas.height * scale));
+    const fitted = document.createElement('canvas');
+    fitted.width = width;
+    fitted.height = height;
+    const ctx = fitted.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(canvas, Math.floor((width - w) / 2), Math.floor((height - h) / 2), w, h);
+    return { name: file.name.replace(/\.[^.]+$/, '') + '-fitted.png', data: fitted.toDataURL('image/png') };
+  }
   const data = type === 'image/png' ? await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(pngPrefix + String(reader.result).split(',')[1]);
