@@ -19,8 +19,11 @@ function luaText(value) {
 function moveCode(move, trigger, object, spaces = '    ', wrapSpecial = false) {
   const special = trigger === 'special';
   if (!move && !(special && wrapSpecial)) return '';
+  const options = move && (move.step || move.restore)
+    ? ', ' + (move.element ? luaElement(move.element) : 'nil') + ', ' + luaText(move.step || '') + ', ' + (move.restore || 0)
+    : move?.element ? ', ' + luaElement(move.element) : '';
   const callback = move && `function()
-${spaces}    return custom_attack(player, "${move.effect}", ${luaText(move.state)}, ${move.frame}, ${move.power}, ${move.flinch}${move.element ? ', ' + luaElement(move.element) : ''})
+${spaces}    return custom_attack(player, "${move.effect}", ${luaText(move.state)}, ${move.frame}, ${move.power}, ${move.flinch}${options})
 ${spaces}end`;
   const handler = special && wrapSpecial ? `with_battle_transform(${callback || ''})` : callback;
   return `
@@ -41,9 +44,14 @@ function customAttackLua(project) {
     Field.spawn(spell, tile)
 end
 
-local function custom_attack(user, effect, state, frame, power, flinch, element)
+local function custom_attack(user, effect, state, frame, power, flinch, element, step, restore)
     local action = Action.new(user, state)
+    local performed = false
     local function perform()
+        performed = true
+        if restore and restore > 0 then
+            user:set_health(math.min(user:max_health(), user:health() + restore))
+        end
         if effect == "heal" then
             user:set_health(math.min(user:max_health(), user:health() + power))
             return
@@ -52,8 +60,16 @@ local function custom_attack(user, effect, state, frame, power, flinch, element)
         local direction = user:facing()
         local hit_props = HitProps.new(power, flinch and Hit.Flinch or Hit.None,
             element or user:element(), user:context(), Drag.None)${needsPulse(project) ? `
-        if effect == "shot" then
-            fire_projectile(user, hit_props)
+        if effect == "shot" or effect == "blast" then
+            local burst
+            if effect == "blast" then
+                burst = function(tile)
+                    for _, dir in ipairs({ Direction.Up, Direction.Down, Direction.Left, Direction.Right }) do
+                        strike_tile(user, hit_props, tile:get_tile(dir, 1))
+                    end
+                end
+            end
+            fire_projectile(user, hit_props, burst)
             return
         end` : ''}
 
@@ -66,6 +82,17 @@ local function custom_attack(user, effect, state, frame, power, flinch, element)
         end
     end
 
+    if step and step ~= "" then
+        action:on_end(function()
+            if not performed or user:health() <= 0 then return end
+            local dir = user:facing()
+            if step == "retreat" then
+                dir = dir == Direction.Left and Direction.Right or Direction.Left
+            end
+            local tile = user:get_tile(dir, 1)
+            if tile and not tile:is_edge() and user:can_move_to(tile) then user:slide(tile, 6) end
+        end)
+    end
     if frame == 1 then
         action:on_execute(perform)
     else
@@ -292,7 +319,7 @@ end
 
 const projectileLua = (project) => `local PULSE_TEXTURE = Resources.load_texture("pulse.png")
 
-local function fire_projectile(user, hit_props)
+local function fire_projectile(user, hit_props, burst)
     local direction = user:facing()
     local front = user:get_tile(direction, 1)
     if not front or front:is_edge() then return end
@@ -303,7 +330,14 @@ local function fire_projectile(user, hit_props)
     spell:set_texture(PULSE_TEXTURE)
     ${project.assets?.pulse ? `local sprite = spell:sprite()
     spell:set_offset(-math.floor(sprite:width() / 2), -12 - math.floor(sprite:height() / 2))` : 'spell:set_offset(-4, -14)'}
-    spell.on_collision_func = function() spell:delete() end
+    spell.on_collision_func = function()
+        if burst then
+            local explode = burst
+            burst = nil
+            explode(spell:current_tile())
+        end
+        spell:delete()
+    end
 
     local elapsed = 0
     spell.on_update_func = function()

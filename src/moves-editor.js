@@ -53,7 +53,7 @@ function group(...children) {
   return wrapper;
 }
 
-export function renderNaviMoves(content, project, artSource, { changed, previewState, goToArtwork, upload }) {
+export function renderNaviMoves(content, project, artSource, { changed, previewState, goToArtwork, upload, design }) {
   const artwork = artSource ? parseAnimation(artSource).states : new Map();
   content.append(
     element('h2', 'Battle moves'),
@@ -73,17 +73,32 @@ export function renderNaviMoves(content, project, artSource, { changed, previewS
       else {
         const move = newMove(value);
         if (!states.has(move.state)) move.state = states.has('CHARACTER_IDLE') ? 'CHARACTER_IDLE' : '';
+        if (value !== 'heal' && states.get(move.state)?.length >= 2) move.frame=2;
+        if (moves[trigger]) {
+          const old = moves[trigger];
+          Object.assign(move, { power:old.power, step:old.step, element:old.element, flinch:old.flinch,
+            restore:value === 'heal' ? 0 : old.restore });
+          if (move.state===old.state) move.frame=old.frame;
+        }
         moves[trigger] = move;
       }
       changed();
       renderChoices();
     });
     const settings = element('div', undefined, 'move-settings');
+    function chooseBehaviour(key) {
+      const control = effect.querySelector('select');
+      control.value = key;
+      control.dispatchEvent(new Event('change'));
+    }
 
     function renderChoices() {
       settings.replaceChildren();
       const move = moves[trigger];
-      if (!move) return;
+      if (!move) {
+        settings.append(button('Design '+title.toLowerCase(),()=>chooseBehaviour('shot'),'text-button'));
+        return;
+      }
       const description = moveEffects[move.effect];
       const fields = group(
         select('Animation state', stateChoices(states, 'Choose a state'), move.state, (value) => {
@@ -111,7 +126,25 @@ export function renderNaviMoves(content, project, artSource, { changed, previewS
         label.append(flinch, element('span', 'Make targets flinch'));
         fields.append(label);
       }
-      settings.append(element('small', description.help), fields);
+      fields.append(select('After the move', [['', 'Stay here'], ['advance', 'Slide forward'], ['retreat', 'Slide back']],
+        move.step, value => { move.step = value; changed(); }));
+      if (move.effect !== 'heal') fields.append(input('Bonus HP on use', move.restore ?? 0,
+        value => { move.restore = value ?? 0; changed(); }, {type:'number',min:0,max:9999}));
+      const pattern = element('div', undefined, 'attack-pattern');
+      for (const [key, info] of Object.entries(moveEffects)) {
+        const pick = button(info.label, () => chooseBehaviour(key));
+        pick.setAttribute('aria-pressed', String(key === move.effect));
+        const grid = element('span');
+        for (let cell=0;cell<15;cell++) {
+          const tile = element('i');
+          if (cell===5) tile.className = 'self';
+          if ({shot:[6,7,8],blast:[3,7,8,9,13],strike:[6],wide:[1,6,11],heal:[5]}[key].includes(cell)) tile.className='target';
+          grid.append(tile);
+        }
+        pick.prepend(grid);
+        pattern.append(pick);
+      }
+      settings.append(pattern, element('small', description.help + ' Movement only happens when the destination is open.'), fields);
       if (frames.length) settings.append(button('Preview this animation', () => previewState(form?.states[move.state] ?? move.state), 'text-button'));
     }
     renderChoices();
@@ -248,7 +281,7 @@ export function renderNaviMoves(content, project, artSource, { changed, previewS
       }
       renderAttacks();
       formAttacks.append(element('summary', 'Override attacks in this form'), overrides);
-      body.append(mainPose, button('Preview transformed idle', () => {
+      body.append(button('Design transformation',()=>design(form),'primary'),mainPose, button('Preview transformed idle', () => {
         if (artwork.has(form.states.CHARACTER_IDLE)) previewState(form.states.CHARACTER_IDLE);
       }, 'text-button'), optional, formAttacks, button('Remove transformation', () => {
         if (!confirm('Remove this transformation from the project? Its sprite states stay in the artwork.')) return;

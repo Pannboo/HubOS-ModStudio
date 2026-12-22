@@ -4,6 +4,7 @@ import { animationIssues, battleStates, parseAnimation, writeAnimation } from '.
 export const triggers = { normal: 'Normal shot', charged: 'Charged shot', special: 'Special button' };
 export const moveEffects = {
   shot: { label: 'Straight projectile', state: 'CHARACTER_SHOOT', help: 'A visible shot travels forward and stops at the first target.' },
+  blast: { label: 'Explosive shot', state: 'CHARACTER_SHOOT', help: 'A projectile hits its target and bursts onto the adjacent panels.' },
   strike: { label: 'Close strike', state: 'CHARACTER_SWING_HAND', help: 'Hits the panel immediately ahead.' },
   wide: { label: 'Wide strike', state: 'CHARACTER_SWING_HAND', help: 'Hits up to three panels in the column immediately ahead.' },
   heal: { label: 'Self recovery', state: 'CHARACTER_IDLE', help: 'Restores HP up to the Navi’s maximum.' },
@@ -48,6 +49,8 @@ function normalizeMoves(input) {
       frame: typeof move.frame === 'number' ? move.frame : null,
       power: typeof move.power === 'number' ? move.power : null,
       flinch: move.flinch === true,
+      ...(move.step ? { step: move.step } : {}),
+      ...(move.restore != null ? { restore: move.restore } : {}),
     };
   }
   return moves;
@@ -97,7 +100,7 @@ const allMoves = (project) => [
   ...[...(project.forms ?? []), ...(project.battleForms ?? [])].flatMap((form) => Object.values(form.moves)),
 ];
 export const hasGuidedMoves = (project) => allMoves(project).length > 0;
-export const needsPulse = (project) => allMoves(project).some((move) => move.effect === 'shot');
+export const needsPulse = (project) => allMoves(project).some((move) => ['shot','blast'].includes(move.effect));
 
 export function formStates(base, form) {
   const mapped = new Map(base);
@@ -130,6 +133,11 @@ export function inspectNaviMoves(project, source, png) {
         errors.push(title + ' · Give every frame in ' + move.state + ' a positive duration in the Sprite Workshop.');
       }
       if (inherited[trigger] === move) continue;
+      if (!Object.hasOwn(moveEffects, move.effect)) errors.push(title + ' · Choose an attack.');
+      if (move.step && !['advance', 'retreat'].includes(move.step)) errors.push(title + ' · Choose a movement.');
+      if (move.restore != null && (!Number.isInteger(move.restore) || move.restore < 0 || move.restore > 9999)) {
+        errors.push(title + ' · Use 0 to 9999 bonus HP.');
+      }
       if (move.element && !elements.includes(move.element)) errors.push(title + ' · Choose an attack element.');
       if (!Number.isInteger(move.power) || move.power < 1 || move.power > 9999) {
         errors.push(title + ' · Set damage or recovery to a whole number from 1 to 9999.');

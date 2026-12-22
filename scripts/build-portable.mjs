@@ -23,9 +23,9 @@ const bundle = {
   'Start Here.txt': strToU8(`HubOS Mod Studio
 
 1. Extract this folder. Open HubOS Mod Studio.html in Chrome or Chromium. You can stay offline.
-2. Click Make my first mod. If an existing project opens, choose Starter projects first.
-3. Pick Playable Navi, enter a name and press Next. Choose your colour, attack and number of transformations.
-4. Press Next and Create my mod. The Studio makes a working example you can change.
+2. Click Animate a drawing. Use a full-body image or the built-in character.
+3. Adjust joint guides, equipment, powers and forms. Try Practice battle.
+4. Click Create animated Navi and follow the tutorial. Import mod ZIP also opens Kestrel or Ruby Pixel.
 5. Use Artwork to draw or choose Smart Sprite Sheet Importer to import a battle sheet.
    Check the moves, then click Import into Workshop, Apply artwork and Save project.
    Use Moves & forms to change powers.
@@ -36,6 +36,7 @@ The mod ZIP is for the game. Keep the editable project for your layers and setti
 The Lumen Kestrel example is under Starter projects. More instructions are in Source/README.md.
 `),
   'Licenses/HubOS-Mod-Studio.txt': await readFile('LICENSE'),
+  'Licenses/smol-toml.txt': await readFile('node_modules/smol-toml/LICENSE'),
   'Licenses/fflate.txt': await readFile('node_modules/fflate/LICENSE'),
   'Licenses/Wasmoon.txt': await readFile('node_modules/wasmoon/LICENSE'),
   'Licenses/Vite.md': await readFile('node_modules/vite/LICENSE.md'),

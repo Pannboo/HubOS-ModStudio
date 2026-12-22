@@ -1,6 +1,6 @@
 {
   "name": "hubos-mod-studio",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "fflate": "^0.8.3",
+    "smol-toml": "^1.9.1",
     "wasmoon": "^1.16.0"
   },
   "devDependencies": {

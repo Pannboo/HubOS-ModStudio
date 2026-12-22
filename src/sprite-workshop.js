@@ -1,3 +1,4 @@
+import { defaults, frameCanvas, mannequin, poseFor, rigDrawing, timings } from './pose-kit.js';
 import { animationIssues, battleStates, parseAnimation } from './animation.js';
 import { acceptedImages, loadRaster } from './image-import.js';
 import { openSheetPicker } from './sheet-picker.js';
@@ -314,6 +315,15 @@ frame w="${sheet?.canvas.width ?? w}" h="${sheet?.canvas.height ?? h}" duration=
   const redo = button('Redo', () => restore(next, previous));
   const history = element('div', undefined, 'button-row');
   history.append(undo, redo);
+  const guide = toggle('Trace pose template', false, () => renderCanvas());
+  const template = element('select');
+  for (const key of ['AUTO', ...Object.keys(timings).filter(k => k !== 'BUSTER')]) {
+    const item = element('option', key === 'AUTO' ? 'Follow animation' : poseLabel(key));
+    item.value = key;
+    template.append(item);
+  }
+  template.addEventListener('change', () => { guide.input.checked = true; renderCanvas(); });
+  const outlines = new Map();
   const onion = toggle('Show previous pose', true, () => renderCanvas());
   const grid = toggle('Show pixel grid', true, () => renderCanvas());
   const clearTrace = button('Remove tracing reference', () => {
@@ -403,6 +413,7 @@ frame w="${sheet?.canvas.width ?? w}" h="${sheet?.canvas.height ?? h}" duration=
   const viewOptions = element('details');
   viewOptions.append(element('summary', 'Grid and onion skin'), grid.wrapper);
   if (!still) viewOptions.append(onion.wrapper, nextOnion.wrapper, label('Ghost opacity', opacity));
+  if (slot.key === 'battle') sidebar.append(guide.wrapper, label('Pose template', template));
   sidebar.append(viewOptions);
 
   sidebar.append(button('Load tracing image', () => traceFile.click(), 'text-button'), traceFile, clearTrace);
@@ -802,6 +813,22 @@ frame w="${sheet?.canvas.width ?? w}" h="${sheet?.canvas.height ?? h}" duration=
       ctx.globalAlpha = 1;
     }
     paintPose(ctx, { ...pose, flipX: false, flipY: false }, 0, 0, paintScale);
+    if (slot.key === 'battle' && guide.input.checked) {
+      const action = template.value === 'AUTO' ? (formStates.get(state)?.base ?? state) : template.value;
+      const name = timings[action] && action !== 'BUSTER' ? action : 'CHARACTER_IDLE';
+      const number = index % timings[name].length;
+      const key = name + number;
+      if (!outlines.has(key)) {
+        const model = poseFor(rigDrawing(mannequin(), defaults), name, number);
+        outlines.set(key, { model, image: frameCanvas(model) });
+      }
+      const { model, image } = outlines.get(key);
+      const scale = Math.min(pose.h / 60, pose.w / 43);
+      ctx.globalAlpha = .48;
+      ctx.drawImage(image, (pose.originx - model.originx*scale)*paintScale,
+        (pose.originy - model.originy*scale)*paintScale, model.w*scale*paintScale, model.h*scale*paintScale);
+      ctx.globalAlpha = 1;
+    }
     if (grid.input.checked && paintScale >= 5) {
       ctx.beginPath();
       ctx.strokeStyle = '#94a9c448';

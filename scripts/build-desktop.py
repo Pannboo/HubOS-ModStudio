@@ -51,8 +51,11 @@ game = 'hub_os' + suffix
 
 1. Extract the entire ZIP. Open {name}{suffix} in the extracted folder.
    Keep the other files alongside it. No Node.js or developer tools are needed.
-2. Pick Make my first mod and choose a playable Navi. Give it a name, choose
-   a colour and powers, then click Create my mod. Or try the Kestrel example.
+2. Click Animate a drawing. Choose a full-body image or the built-in character.
+   Line up the guides, try equipment, and choose powers and forms. Click
+   Create animated Navi and follow the tips. Practice battle works offline.
+   Import mod ZIP can open Kestrel and Ruby Pixel. Keep editable project
+   backups for layers.
    Have a sprite sheet? Open Artwork and choose Smart Sprite Sheet Importer.
    Check the suggested moves and click Import into Workshop, then Apply artwork.
 3. To test, get HubOS from https://github.com/Hub-OS/Hub-OS/releases/latest

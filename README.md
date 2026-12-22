@@ -2,6 +2,30 @@
 
 Make a playable Navi, battle chip, augment, encounter, status, battle panel, menu background, shared library or mod pack. Use the desktop app to run practice battles, or use the standalone browser edition for editing and exports. Both keep your work on your device.
 
+## Animate one drawing in v0.4.0
+
+1. Choose **Animate a drawing**. Give your Navi a name. Use the built-in character or a PNG, JPEG or WebP up to 2048 × 2048 pixels and 4 MiB. A full body with separate arms, visible feet and a transparent or plain background works best.
+2. Pick one pose if the image is a sheet. Use **Mirror drawing** to face right. Try **48 px** and **Pixel art** first. Use **Edit drawing with pixel tools** to clean up edges or draw over the built-in character. Keep a separate copy of your original drawing.
+3. Move the teal guides to the neck and hips. Put the yellow guides between the legs and just inside each arm. Watch the three pose samples change. If the torso breaks apart, narrow the arm width. If an arm barely moves, increase it.
+4. Mix helmets, hair, armour and weapons. Use **Preview motion** to inspect each animation and click a thumbnail to pause. Reduce movement strength for a narrower stance. Choose an element, a charged attack and up to eight forms, then click **Try practice battle**.
+5. **Create animated Navi** saves a new project. Follow **Next tip** to edit its artwork, moves, forms and export. Use **Guided tutorial** to return to the tips later.
+
+The builder moves cutout parts around estimated joints. It creates idle, movement, shooting, swing, throwing and hit poses with attachment points, a selection picture, idle and talking portraits, and all 24 overworld states. Walking and running reuse the available view with left-facing flips and different timings. Hidden angles, crossed arms, capes and faces can need manual edits. In **Artwork → Draw battle sprite sheet**, edit the Body, Equipment and Effects layers. **Trace pose template** shows a reference over the canvas that stays out of exports. The generated frames are editable. Changing the original joint layout requires a new build from your drawing.
+
+### Design and test moves
+
+In **Moves & forms**, choose a target diagram. An explosive shot hits the first target and splashes onto the four neighbouring panels. Adjust the pose, effect frame, damage, element, flinch and bonus HP. Bonus HP applies on use even if the attack misses. Choose a one-panel slide after the action. HubOS must allow the destination. For example, try an explosive charged shot with 40 damage, 5 bonus HP and a slide back.
+
+Open a form and choose **Design transformation** to compare a tinted copy against the base. Select a crest, aura or no detail. Applying replaces this form’s pose selections with styled copies. Back up hand-edited variants before regenerating. Set the form's attack overrides and choose its menu or battle activation in **Moves & forms**.
+
+**Practice battle** works offline in the browser and desktop app. Click a red panel to position the Navi and blue to position the target. Test the attack buttons, lower HP or advance the timer. The practice field simulates guided damage against one target. Use desktop **Test in HubOS** to check actual collisions, custom Lua, timing and elemental interactions.
+
+### Open a mod ZIP
+
+**Import mod ZIP** opens a separate copy retaining the package ID. Change the ID before installing alongside the original. ZIP exports from v0.4.0 carry a small `studio-settings.json` file to recover guided settings. The ZIP includes flattened art. Use **Download editable project** for layers. The published v0.3.0 Kestrel and Ruby Pixel ZIPs also open with guided attacks.
+
+Standard older Navi and chip layouts may open with their original script under **Advanced Lua**. The importer does not execute scripts. Only install or test mods you trust. Custom file layouts, edited settings, extra unsupported files and some older packages cannot be reconstructed. Import one package at a time, with at most 128 entries, 4 MiB per file and 48 MiB total.
+
 ## Your first mod
 
 On Windows x64, extract the whole **HubOS-Mod-Studio-Windows-x64.zip** and open **HubOS Mod Studio.exe** inside. Keep the other files in place. The Linux x64 desktop build uses **HubOS Mod Studio**. For editing in a browser, extract **HubOS-Mod-Studio-Portable.zip** and open **HubOS Mod Studio.html** in Chrome or Chromium.

@@ -19,12 +19,15 @@
         <aside class="sidebar" aria-label="Projects">
           <h2>Projects</h2>
           <div class="create-buttons">
+            <button id="animate" class="primary" type="button">Animate a drawing</button>
             <button id="new-player" type="button">+ New Navi</button>
             <button id="new-card" type="button">+ New chip</button>
             <button id="new-augment" type="button">+ New augment</button>
           </div>
           <button id="starters" class="text-button" type="button">Starter projects</button>
           <button id="open" class="text-button" type="button">Open project file</button>
+          <button id="import-zip" class="text-button" type="button">Import mod ZIP</button>
+          <input id="zip-file" aria-label="Mod ZIP" hidden type="file" accept=".zip,application/zip">
           <input id="project-file" hidden type="file" accept=".json,application/json">
           <div id="project-list"></div>
           <a class="docs-link" href="https://docs.hubos.dev/client/getting-started" target="_blank" rel="noreferrer">HubOS modding guide ↗</a>

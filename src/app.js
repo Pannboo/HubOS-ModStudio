@@ -1,5 +1,9 @@
 import kestrelExample from '../examples/lumen-kestrel.hubos.json';
 import './style.css';
+import { characterBuilder } from './character-builder.js';
+import { openModZip, modZip } from './mod-zip.js';
+import { practice } from './practice.js';
+import { designForm } from './form-designer.js';
 import { buildPlaytest, desktopControls } from './playtest.js';
 import { firstMod } from './first-mod.js';
 import { dependencyEditor, describeElement, linkedEffect, renderClientDetails } from './client-editor.js';
@@ -21,7 +25,7 @@ import { luaSyntaxError } from './lua-compiler.js';
 import {
   assetsFor, buildPackageFiles, classes, defaultProjectile, elements, entryLua, getAnimation, hitFlags,
   inspect, installPath, maxProjectBytes, newProject, packageManifest,
-  readPng, shapeProject, zipPackageFiles,
+  readPng, shapeProject,
 } from './project.js';
 import { applyStarter, decodeImage, download, downloadImage } from './starter.js';
 import { savedProjects, saveProject } from './storage.js';
@@ -90,7 +94,43 @@ async function refreshProjects() {
   return items;
 }
 
+let lesson = -1;
+function startBuilder() {
+  if (!canLeave()) return;
+  characterBuilder(draft => {
+    showProject(draft);
+    lesson=0;
+    switchTab('artwork');
+    byId('save').click();
+  });
+}
+function tryPractice() {
+  try { practice(project); } catch (error) { reportFailure(error); }
+}
+
+function tutorial() {
+  const block=element('div',undefined,'kit-tutorial');
+  const steps=[
+    ['artwork','Check the poses','Open Draw battle sprite sheet. Pick Shoot and turn on Trace pose template. Add a layer and draw. Choose Apply artwork to keep your edits.'],
+    ['moves','Make an attack','Select a diagram for Charged shot. Set damage and choose what happens after the move. Try a retreat with an explosive shot.'],
+    ['moves','Try a transformation','Expand a form or add a menu form. Give it a name and choose Design transformation to style its poses. Battle forms also have an activation trigger.'],
+    ['moves','Test your moves','Open Practice battle. Click a blue panel to move the target, try Charged shot, then switch forms and try again.'],
+    ['check','Save and share','Save project, then download an editable backup. Download mod ZIP creates the playable version. Keep both files.'],
+  ];
+  const [tab,title,tip]=steps[lesson];
+  const row=element('div',undefined,'button-row');
+  function go(i) { lesson=i;switchTab(steps[i][0]); }
+  if (lesson) row.append(button('Previous tip',()=>go(lesson-1)));
+  if (tab!==activeTab) row.append(button('Open '+tabs[tab],()=>go(lesson)));
+  if (lesson===3) row.append(button('Start practice',tryPractice));
+  if (lesson<steps.length-1) row.append(button('Next tip',()=>go(lesson+1),'primary'));
+  row.append(button(lesson===steps.length-1?'Finish tutorial':'End tutorial',()=>{lesson=-1;render();},'text-button'));
+  block.append(element('strong',(lesson+1)+' / '+steps.length+' · '+title),element('p',tip),row);
+  return block;
+}
+
 function showProject(next, saved = false) {
+  lesson=-1;
   project = next;
   draftChanged = !saved;
   activeTab = 'details';
@@ -128,6 +168,11 @@ function renderWelcome() {
       }, renderWelcome));
     }, 'primary start-guide'),
   );
+  const featured=element('section',undefined,'kit-feature');
+  const intro=element('div');
+  intro.append(element('h2','One drawing to a playable Navi'),element('p','Use your own character or mix and match equipment. Follow the guided steps to animate, transform and practise.', 'muted'));
+  featured.append(intro,button('Build an animated Navi',startBuilder,'primary'));
+  welcome.append(featured);
   const choices = element('div', undefined, 'choices');
   for (const [kind, label, text] of [
     ['player', 'Navi', 'Create a playable character with battle sprites, a mugshot and a buster.'],
@@ -192,7 +237,11 @@ function render() {
   }
   const content = element('section', undefined, 'panel editor');
   content.id = 'editor';
-  main.replaceChildren(heading, nav, content);
+  if (project.kind==='player') {
+    if (lesson<0) nav.append(button('Guided tutorial',()=>{lesson=0;switchTab('artwork');}));
+    if (project.assets.battle) nav.append(button('Practice battle',tryPractice,'practice-link'));
+  }
+  main.replaceChildren(heading, nav, ...(lesson>=0?[tutorial()]:[]), content);
   renderContent();
   renderPreview();
   if (focusCheck) {
@@ -404,6 +453,9 @@ function renderMoves(content) {
   const battle = project.assets.battle;
   renderNaviMoves(content, project, battle && getAnimation(project, 'battle', readPng(battle.data)), {
     changed: touch,
+    design(form) {
+      designForm(project,form,()=>{touch();renderContent();renderPreview();announce('Form artwork created. Save the project to keep it.');}).catch(reportFailure);
+    },
     previewState(state) {
       selectArtwork('battle');
       selectedState = state;
@@ -451,6 +503,7 @@ function renderArtwork(content) {
     element('h2', 'Artwork'),
     element('p', 'Choose Draw to edit a sprite in layers, or import an image. Apply artwork to keep it in this project.', 'muted'),
   );
+  if(player) content.append(button('Animate a drawing as a new Navi',startBuilder,'text-button'));
   const slots = assetsFor(project.kind);
   for (const slot of slots) {
     const asset = project.assets[slot.key];
@@ -829,6 +882,24 @@ byId('starters').addEventListener('click', () => {
   refreshProjects().catch(reportFailure);
   main.querySelector('button')?.focus();
 });
+byId('animate').addEventListener('click',startBuilder);
+byId('import-zip').addEventListener('click',()=>byId('zip-file').click());
+byId('zip-file').addEventListener('change',async(event)=>{
+  const file=event.target.files[0];
+  event.target.value='';
+  if(!file || !canLeave())return;
+  const start=revision;
+  try {
+    if(file.size>48*1024*1024) throw new Error('Choose a mod ZIP up to 48 MiB.');
+    const imported=await openModZip(new Uint8Array(await file.arrayBuffer()),crypto.randomUUID(),kestrelExample);
+    await Promise.all(Object.values(imported.assets).map(a=>decodeImage(a.data)));
+    if(start!==revision) throw new Error('Project changed during import. Try again.');
+    if((imported.customLua || imported.packageFiles.some(f=>f.path.endsWith('.lua'))) &&
+      !confirm('This package contains custom Lua. Only test or install scripts you trust. Import as an editable copy?'))return;
+    showProject(imported);
+    announce('Imported a copy with flattened artwork. Change its package ID before installing alongside the original.');
+  }catch(error){reportFailure(error);}
+});
 byId('open').addEventListener('click', () => byId('project-file').click());
 byId('project-file').addEventListener('change', async (event) => {
   const file = event.target.files[0];
@@ -947,7 +1018,7 @@ async function prepareAndDeliver(install, playtest = false) {
         announce(snapshot.name + ' ' + action + '. Restart HubOS to load it.');
       }
     } else {
-      download(zipPackageFiles(files), snapshot.id + '.zip', 'application/zip');
+      download(modZip(snapshot,files), snapshot.id + '.zip', 'application/zip');
       announce('Package exported. Extract it into ' + installPath(snapshot));
     }
   } catch (error) {
