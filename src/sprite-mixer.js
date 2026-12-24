@@ -30,11 +30,11 @@ function blockName(sheet, block) {
   return 'Set ' + (sheet.blocks.indexOf(block) + 1) + (block.overlay ? ' · body' : '') + ' · ' + size;
 }
 
-export function openSpriteMixer({ slot, formStates, read, commit, start }) {
+export function openSpriteMixer({ slot, formStates, read, commit, start, easy }) {
   const corner = ['mug', 'emotions', 'tile', 'background'].includes(slot);
   const dialog = element('dialog', undefined, 'smart-importer mixer');
   dialog.setAttribute('aria-labelledby', 'mixer-title');
-  const title = element('h2', 'Sprite Mixer');
+  const title = element('h2', 'Mix by hand');
   title.id = 'mixer-title';
   const file = element('input');
   Object.assign(file, { type: 'file', accept: acceptedImages, hidden: true, multiple: true });
@@ -130,7 +130,7 @@ export function openSpriteMixer({ slot, formStates, read, commit, start }) {
     } catch (error) { message(error.message, true); }
   }, 'primary');
   const footer = element('div', undefined, 'smart-footer');
-  footer.append(status, add, button('Done', () => dialog.close()));
+  footer.append(status, button('Back to easy mixer', () => { dialog.close(); easy(); }, 'text-button'), add, button('Done', () => dialog.close()));
   dialog.append(head, drop, body, footer);
 
   let sheet, block, picks = [], cutMode = 'whole', result, editing = 0, lastBlock;

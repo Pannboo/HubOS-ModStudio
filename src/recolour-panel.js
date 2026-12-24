@@ -1,24 +1,12 @@
-import {
-  applyTheme, countColours, groupColours, hexRgb, pack, paletteCoverage, recolourSheet, shiftGroup, swapPalette, themeFrom, themes, unpack,
-} from './recolour.js';
+import { countColours, groupColours, hexRgb, pack, recolourSheet, shiftGroup, unpack } from './recolour.js';
+import { sheetLooks, themeLooks } from './looks.js';
 import { colorHex, poseLabel } from './sprite-frames.js';
 import { sheets } from './sprite-library.js';
-import { readCell } from './sprite-parts.js';
 import { field, input, select } from './creation-ui.js';
 import { button, element } from './ui.js';
 import { framePainter } from './frame-player.js';
 
 const hex = value => colorHex(unpack(value));
-
-function strip(colours) {
-  const bar = element('span', undefined, 'ramp');
-  for (const rgb of colours) {
-    const chip = element('i');
-    if (rgb) chip.style.background = colorHex(rgb);
-    bar.append(chip);
-  }
-  return bar;
-}
 
 export function openRecolour({ states, layers, state, active, formStates, commit }) {
   const dialog = element('dialog', undefined, 'smart-importer recolour');
@@ -114,46 +102,14 @@ export function openRecolour({ states, layers, state, active, formStates, commit
   }
   function showLooks() {
     looks.replaceChildren(element('h3', 'Themes'));
-    const chips = element('div', undefined, 'look-list');
-    const theme = (name, colours) => {
-      const chip = button('', () => use(applyTheme(groups, colours, keepSkin.checked)), 'look');
-      chip.append(strip(colours.map(hexRgb)), element('span', name));
-      return chip;
+    const pick = swap => use(swap(groups, keepSkin.checked));
+    const list = chips => {
+      const box = element('div', undefined, 'look-list');
+      box.append(...chips);
+      return box;
     };
-    chips.append(...themes.map(([name, ...colours]) => theme(name, colours)));
-    looks.append(chips, skinLabel);
-    for (const sheet of sheets) {
-      const found = element('div', undefined, 'look-list');
-      // Palettes line up shade for shade when this artwork uses one of them.
-      const ranked = sheet.palettes.map(p => ({ p, ...paletteCoverage(counts, p.colours) })).sort((a, b) => b.share - a.share);
-      const source = ranked[0]?.share > .2 && ranked[0].shades > 7 ? ranked[0].p : null;
-      const seen = new Set();
-      for (const palette of sheet.palettes) {
-        const id = JSON.stringify(palette.colours);
-        if (palette === source || seen.has(id)) continue;
-        seen.add(id);
-        const exact = source && palette.colours.length === source.colours.length;
-        const look = themeFrom(palette.colours);
-        // Without a match, offer a few distinct looks instead of every strip.
-        if (!exact && (look.length < 2 || found.children.length > 5)) continue;
-        const chip = button('', () => use(exact ? swapPalette(source.colours, palette.colours) : applyTheme(groups, look, keepSkin.checked)), 'look');
-        chip.append(strip(palette.colours), element('span', (exact ? 'Palette ' : 'In the style of palette ') + (sheet.palettes.indexOf(palette) + 1)));
-        found.append(chip);
-      }
-      for (const variant of sheet.variants) {
-        // Skip variants that only repaint a weapon this sprite doesn't use.
-        const repainted = variant.from.filter((rgb, i) => pack(rgb) !== pack(variant.to[i]));
-        if (paletteCoverage(counts, repainted).share < .2) continue;
-        const chip = button('', () => use(swapPalette(variant.from, variant.to)), 'look');
-        const { w, h, pixels } = readCell(sheet, variant.cell);
-        const picture = element('canvas');
-        Object.assign(picture, { width: w, height: h });
-        picture.getContext('2d').putImageData(new ImageData(pixels, w, h), 0, 0);
-        chip.append(picture, element('span', 'Row ' + (variant.row + 1) + ' pose ' + (variant.column + 1)));
-        found.append(chip);
-      }
-      if (found.children.length) looks.append(element('h3', 'Colours from ' + sheet.name), found);
-    }
+    looks.append(list(themeLooks(pick)), skinLabel);
+    for (const { sheet, chips } of sheetLooks(sheets, counts, pick)) looks.append(element('h3', 'Colours from ' + sheet.name), list(chips));
     if (!sheets.length) looks.append(element('small', 'Add a sheet in the Sprite Mixer to use the palettes printed on it.'));
   }
   function scan() {

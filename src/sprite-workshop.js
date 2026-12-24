@@ -3,6 +3,7 @@ import { animationIssues, battleStates, parseAnimation } from './animation.js';
 import { acceptedImages, loadRaster } from './image-import.js';
 import { openSheetPicker } from './sheet-picker.js';
 import { openSmartImporter } from './smart-importer.js';
+import { openSpriteMaker } from './sprite-maker.js';
 import { openSpriteMixer } from './sprite-mixer.js';
 import { openRecolour } from './recolour-panel.js';
 import { defaultProjectile, getAnimation, readPng } from './project.js';
@@ -635,10 +636,12 @@ frame w="${sheet?.canvas.width ?? w}" h="${sheet?.canvas.height ?? h}" duration=
       },
     });
   }
-  function mix(start) {
+  function mix(start, manual = false) {
     stop();
-    openSpriteMixer({
+    (manual ? openSpriteMixer : openSpriteMaker)({
       slot: slot.key, formStates, start,
+      byHand: sheet => mix(sheet, true),
+      easy: () => mix(),
       read: () => ({ states, layers, state }),
       commit(made) {
         remember();

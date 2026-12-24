@@ -554,7 +554,7 @@ function renderArtwork(content) {
       controls.append(importSheet);
     }
     if (mixer) {
-      details.append(element('small', 'Use Sprite Mixer to combine parts from several game sheets, then recolour them.'));
+      details.append(element('small', 'Use Sprite Mixer to build a character from game sheets. Swap heads and capes, then recolour it.'));
       controls.append(mixer);
     }
     workshop.dataset.workshop = slot.key;

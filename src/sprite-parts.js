@@ -117,7 +117,7 @@ export function buildFrames(entries, { state = '', ticks = 6, corner = false, fl
   return prepareClip(poses, state, ticks).map(pose => ({ ...pose, flipX }));
 }
 
-function grow(pose, left, top, right, bottom) {
+export function grow(pose, left, top, right, bottom) {
   if (!left && !top && !right && !bottom) return pose;
   const w = pose.w + left + right, h = pose.h + top + bottom;
   if (w > 512 || h > 512) throw new Error('A pose would grow past 512 pixels. Move the part closer.');

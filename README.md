@@ -28,23 +28,39 @@ Standard older Navi and chip layouts may open with their original script under *
 
 ## Mix and recolour game sprite sheets
 
-**Sprite Mixer** takes a body from one sheet, a helmet or cape from another and a weapon from a third. Find it in **Artwork** for the battle and overworld sheets, or in the Sprite Workshop. Sheets can be up to 8192 pixels on a side, 32 megapixels and 24 MiB. Artwork keeps its original pixel size.
+**Sprite Mixer** builds a character from several game sheets in a few clicks. Find it in **Artwork** for the battle and overworld sheets, or in the Sprite Workshop. Drop in one or more sheets, then work through the five pages in any order. You never have to draw anything. The preview plays your sprite after every change, and **Undo** takes back any step.
 
-1. Choose **Add sprite sheet** or drop several files. The Studio reads two layouts. Outlined boxes, where each box is a pose, keep the spacing between frames. Loose poses on one flat colour are found by their shape. Extra pieces and printed palettes are listed too.
-2. If the sheet is recognised, **Set up all animations** fills in every move it knows. A separate helmet or cape set goes on its own layer. Known layouts are the Battle Network 5 Navi and caped Navi, the Battle Network 6 MegaMan chip sheet and the Battle Network walking Navi. Other sheets work too. Choose their rows by hand.
-3. To swap a part, pick an animation and choose **Use row**, or click poses in playing order. Under **Put it on**, choose a new layer in front or behind, or replace a layer you already have. **The whole animation** replaces every layer.
-4. Under **Cut**, drag a box or draw a freehand outline around the part. The first outline applies to every chosen pose. Click another pose to give it its own. **Remove the outlined part** keeps the rest instead, for example a body without its head.
-5. Under **Place**, drag the part or press the arrow keys. **Move only this frame** corrects a single frame. Choose **Add to sprite**, then repeat for other animations. The position is kept while you use the same part set.
-6. If the Studio missed something, choose **Whole sheet, drag to select** under **Show**.
+- **Character.** Pick who to start from. Every animation is set up for you. You can also start from artwork you already have.
+- **Head and cape.** Click a head to use it in every animation. The Studio follows the old head from pose to pose and puts the new one in its place. A raised hand stays in front where it can be told apart. Borrow a cape from another character, or take one off. Drag on the preview or press the arrow keys to adjust the position. **Neck line** sets how much of the old head is removed.
+- **Poses.** Choose an animation and tap one of its poses to change it.
+  - **Move or lean.** Drag the sprite to move it. Sliders make it lean, stretch or crouch. The shadow stays on the ground. Change one pose or every pose.
+  - **Move a part.** Tap a glove, boot or other part, or draw a circle around an arm. Drag it to move it and drag the round handle to turn it. You can also flip, resize or hide it, or put it behind the body. The Studio fills the gap with nearby colours. **Do this in every pose** finds the same part in the rest of the animation.
+  - **Swap the pose.** Click any picture from the character's sheet to use it here. Your head, cape and colours are put on for you.
+  - **Ready-made moves.** Add Breathe, Bounce, Float, Sway, Shake, Jump, Dash or Recoil in one click.
+  - Copy, remove and reorder poses, or hold one for longer. Animations keep the fewest poses the game needs.
+- **Colours.** Click any colour on the sprite, then choose a new one. Its shading follows. Themes such as Fire and Shadow change everything at once, and printed palettes from open sheets are listed below them. Limit a change to the body, head or cape, or use the sliders to shift, brighten or mute every colour. Skin tones stay as they are unless you untick the option.
+- **Effects.** Add an outline or a glow, and play the animations slower or faster.
+
+**Surprise me** picks a head, a cape and a set of colours at random. Choose **Use this sprite** when you are happy. The body, head, cape and outline arrive in the Sprite Workshop on layers of their own. Open the mixer again before you apply the artwork and your choices are still there.
+
+One-click setup knows the Battle Network 5 Navi and caped Navi, the Battle Network 6 MegaMan chip sheet and the Battle Network walking Navi. Heads can be swapped between characters of the same kind, so a battle sheet cannot lend a head to an overworld sheet. When a pose hides or turns its head, such as some hit reactions, the standing pose is used instead. The streaks of a warp keep their original shape.
+
+Sheets can be up to 8192 pixels on a side, 32 megapixels and 24 MiB. Artwork keeps its original pixel size.
+
+Moving a part works best in small steps, because nothing is drawn behind it on the sheet. For a big change, start from the closest picture under **Swap the pose**.
+
+### Mix by hand
+
+For any other sheet, or to cut out a part yourself, choose **Mix by hand**.
+
+1. Outlined boxes, where each box is a pose, keep the spacing between frames. Loose poses on one flat colour are found by their shape. If the Studio missed something, choose **Whole sheet, drag to select** under **Show**.
+2. Pick an animation and choose **Use row**, or click poses in playing order. Under **Put it on**, choose a new layer in front or behind, or replace a layer you already have. **The whole animation** replaces every layer.
+3. Under **Cut**, drag a box or draw a freehand outline around the part. The first outline applies to every chosen pose. Click another pose to give it its own. **Remove the outlined part** keeps the rest instead.
+4. Under **Place**, drag the part or press the arrow keys. **Move only this frame** corrects a single frame. Choose **Add to sprite**, then repeat for other animations. The position is kept while you use the same part set.
 
 For an overworld sheet that shows one direction, tick **Use for every direction and speed**. Left-facing directions are mirrored.
 
-**Recolour and themes** in the Sprite Workshop groups the artwork into armour, bodysuit, cape, skin and so on.
-
-- Pick a colour for a group and its shading follows. Click one shade to change only that shade.
-- Choose a theme such as Fire or Shadow. Skin tones stay as they are unless you untick the option.
-- While a sheet is open, its printed palettes and recoloured poses appear under **Colours from**. A numbered palette swaps matching shades exactly.
-- Use **Layer** to recolour only a cape or helmet, and **Recolour** to limit the change to one animation or form.
+**Recolour and themes** in the Sprite Workshop works on artwork of any kind. It can also change a single shade, one layer, one animation or one form.
 
 Source sheets stay in memory until you close the Studio. The project stores only the parts you add. Check that you have permission to share artwork taken from other sheets, and credit the people who ripped it where they ask for it.
 
