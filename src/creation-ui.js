@@ -20,7 +20,8 @@ export function select(items, current) {
 }
 
 export function input(type, value, props = {}) {
-  return Object.assign(element('input'), { type, value }, props);
+  // Set the limits first. A slider clamps its value to them straight away.
+  return Object.assign(element('input'), { type }, props, { value });
 }
 
 export function group(...children) {

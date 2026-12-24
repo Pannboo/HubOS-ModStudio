@@ -239,7 +239,7 @@ function limitColours(poses) {
   }
 }
 
-function alignPose(pose) {
+export function alignPose(pose) {
   const { w, h, pixels } = pose;
   const body = [];
   let floor = -1;

@@ -518,10 +518,11 @@ function renderArtwork(content) {
       details.append(element('small', slot.key === 'pulse' ? 'Using the default pulse' : 'No image imported'));
     }
     const controls = element('div', undefined, 'asset-controls');
-    async function editArt(smart) {
+    async function editArt(tool) {
       const owner = project;
       workshop.disabled = true;
       if (importSheet) importSheet.disabled = true;
+      if (mixer) mixer.disabled = true;
       try {
         await openSpriteWorkshop(owner, slot, ({ asset: edited, animation, extras, state, warnings }) => {
           if (project !== owner) return;
@@ -536,19 +537,25 @@ function renderArtwork(content) {
             'Artwork applied. Save the project to keep it on this device.';
           announce(notice);
           byId('editor').querySelector('[data-workshop="' + slot.key + '"]')?.focus();
-        }, smart);
+        }, tool);
       } catch (error) {
         reportFailure(error);
       } finally {
         workshop.disabled = false;
         if (importSheet) importSheet.disabled = false;
+        if (mixer) mixer.disabled = false;
       }
     }
-    const workshop = button('Draw ' + slot.label.toLowerCase(), () => editArt(false), 'primary');
-    const importSheet = slot.key === 'battle' && button('Smart Sprite Sheet Importer', () => editArt(true), 'primary');
+    const workshop = button('Draw ' + slot.label.toLowerCase(), () => editArt(''), 'primary');
+    const importSheet = slot.key === 'battle' && button('Smart Sprite Sheet Importer', () => editArt('import'), 'primary');
+    const mixer = ['battle', 'overworld', 'enemy'].includes(slot.key) && button('Sprite Mixer', () => editArt('mix'), 'primary');
     if (importSheet) {
       details.append(element('small', 'Have a sheet with several moves? Smart import finds the frames, clears a plain background and fits your Navi to the battlefield.'));
       controls.append(importSheet);
+    }
+    if (mixer) {
+      details.append(element('small', 'Use Sprite Mixer to build a character from game sheets. Swap heads and capes, then recolour it.'));
+      controls.append(mixer);
     }
     workshop.dataset.workshop = slot.key;
     controls.append(workshop);

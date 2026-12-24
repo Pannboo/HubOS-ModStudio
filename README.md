@@ -26,6 +26,44 @@ Open a form and choose **Design transformation** to compare a tinted copy agains
 
 Standard older Navi and chip layouts may open with their original script under **Advanced Lua**. The importer does not execute scripts. Only install or test mods you trust. Custom file layouts, edited settings, extra unsupported files and some older packages cannot be reconstructed. Import one package at a time, with at most 128 entries, 4 MiB per file and 48 MiB total.
 
+## Mix and recolour game sprite sheets
+
+**Sprite Mixer** builds a character from several game sheets in a few clicks. Find it in **Artwork** for the battle and overworld sheets, or in the Sprite Workshop. Drop in one or more sheets, then work through the five pages in any order. You never have to draw anything. The preview plays your sprite after every change, and **Undo** takes back any step.
+
+- **Character.** Pick who to start from. Every animation is set up for you. You can also start from artwork you already have.
+- **Head and cape.** Click a head to use it in every animation. The Studio follows the old head from pose to pose and puts the new one in its place. A raised hand stays in front where it can be told apart. Borrow a cape from another character, or take one off. Drag on the preview or press the arrow keys to adjust the position. **Neck line** sets how much of the old head is removed.
+- **Poses.** Choose an animation and tap one of its poses to change it.
+  - **Move or lean.** Drag the sprite to move it. Sliders make it lean, stretch or crouch. The shadow stays on the ground. Change one pose or every pose.
+  - **Move a part.** Tap a glove, boot or other part, or draw a circle around an arm. Drag it to move it and drag the round handle to turn it. You can also flip, resize or hide it, or put it behind the body. The Studio fills the gap with nearby colours. **Do this in every pose** finds the same part in the rest of the animation.
+  - **Swap the pose.** Click any picture from the character's sheet to use it here. Your head, cape and colours are put on for you.
+  - **Ready-made moves.** Add Breathe, Bounce, Float, Sway, Shake, Jump, Dash or Recoil in one click.
+  - Copy, remove and reorder poses, or hold one for longer. Animations keep the fewest poses the game needs.
+- **Colours.** Click any colour on the sprite, then choose a new one. Its shading follows. Themes such as Fire and Shadow change everything at once, and printed palettes from open sheets are listed below them. Limit a change to the body, head or cape, or use the sliders to shift, brighten or mute every colour. Skin tones stay as they are unless you untick the option.
+- **Effects.** Add an outline or a glow, and play the animations slower or faster.
+
+**Surprise me** picks a head, a cape and a set of colours at random. Choose **Use this sprite** when you are happy. The body, head, cape and outline arrive in the Sprite Workshop on layers of their own. Open the mixer again before you apply the artwork and your choices are still there.
+
+One-click setup knows the Battle Network 5 Navi and caped Navi, the Battle Network 6 MegaMan chip sheet and the Battle Network walking Navi. Heads can be swapped between characters of the same kind, so a battle sheet cannot lend a head to an overworld sheet. When a pose hides or turns its head, such as some hit reactions, the standing pose is used instead. The streaks of a warp keep their original shape.
+
+Sheets can be up to 8192 pixels on a side, 32 megapixels and 24 MiB. Artwork keeps its original pixel size.
+
+Moving a part works best in small steps, because nothing is drawn behind it on the sheet. For a big change, start from the closest picture under **Swap the pose**.
+
+### Mix by hand
+
+For any other sheet, or to cut out a part yourself, choose **Mix by hand**.
+
+1. Outlined boxes, where each box is a pose, keep the spacing between frames. Loose poses on one flat colour are found by their shape. If the Studio missed something, choose **Whole sheet, drag to select** under **Show**.
+2. Pick an animation and choose **Use row**, or click poses in playing order. Under **Put it on**, choose a new layer in front or behind, or replace a layer you already have. **The whole animation** replaces every layer.
+3. Under **Cut**, drag a box or draw a freehand outline around the part. The first outline applies to every chosen pose. Click another pose to give it its own. **Remove the outlined part** keeps the rest instead.
+4. Under **Place**, drag the part or press the arrow keys. **Move only this frame** corrects a single frame. Choose **Add to sprite**, then repeat for other animations. The position is kept while you use the same part set.
+
+For an overworld sheet that shows one direction, tick **Use for every direction and speed**. Left-facing directions are mirrored.
+
+**Recolour and themes** in the Sprite Workshop works on artwork of any kind. It can also change a single shade, one layer, one animation or one form.
+
+Source sheets stay in memory until you close the Studio. The project stores only the parts you add. Check that you have permission to share artwork taken from other sheets, and credit the people who ripped it where they ask for it.
+
 ## Your first mod
 
 On Windows x64, extract the whole **HubOS-Mod-Studio-Windows-x64.zip** and open **HubOS Mod Studio.exe** inside. Keep the other files in place. The Linux x64 desktop build uses **HubOS Mod Studio**. For editing in a browser, extract **HubOS-Mod-Studio-Portable.zip** and open **HubOS Mod Studio.html** in Chrome or Chromium.
@@ -80,7 +118,7 @@ The executable folder and distribution ZIP are written to `dist/`. These develop
 4. Optional. Open **Advanced Lua** and turn on **Use a custom entry.lua**. The studio starts it from the generated script. Keep a global `player_init(player)` or `card_init(user, props)` and declare any HubOS library dependencies you use. Export compiles the Lua to check syntax. HubOS runs the script and resolves its libraries.
 5. Click **Save project** to return to your draft later. In **Review & export**, use **Download editable project** to back it up as an asset-inclusive `.hubos.json` file. Use **Open project file** to edit it again.
 
-Image imports support up to 2048 × 2048 pixels and 4 MiB per file. The studio works with its own editable project files and imports individual PNG and animation files from other projects.
+Image imports support up to 2048 × 2048 pixels and 4 MiB per file. The Sprite Mixer accepts larger sheets because it only keeps the parts you use. The studio works with its own editable project files and imports individual PNG and animation files from other projects.
 
 ## Learn from Lumen Kestrel
 
@@ -113,7 +151,7 @@ The easiest starting point is **Try a Navi starter → Artwork → Draw battle s
 ### Import a whole Navi battle sheet
 
 1. Choose **New Navi**, give it a display name and open **Artwork → Smart Sprite Sheet Importer**. You can also open the importer from the battle Sprite Workshop.
-2. Drop a PNG, JPEG or WebP into the dialog, or click **Choose sprite sheet**. Use one animation per row with a little space between sprites. A transparent or plain backdrop works best. The Studio samples the outer edges and outlines the detected poses.
+2. Drop a PNG, JPEG or WebP into the dialog, or click **Choose sprite sheet**. Ripped game sheets open in the Sprite Mixer instead. Use one animation per row with a little space between sprites. A transparent or plain backdrop works best. The Studio samples the outer edges and outlines the detected poses.
 3. Check the count and preview. If the background remains, turn on **Remove background**, pick its colour and adjust **Colour tolerance**. Lower the tolerance if details disappear. For touching sprites, try **Use a fixed grid** and set the rows and columns. For uneven margins or gaps, use **Import grid sprite sheet** in the workshop instead.
 4. Check each suggested move. The default order is Idle, Move, Shoot, Swing weapon, Hit reaction and Throw. These guesses use row order. Change the dropdown if your sheet is arranged differently. Choose **Skip row** to leave a move alone. Select existing transformation poses to edit a form. Short animations repeat the last pose to meet the game's minimum.
 5. Click a thumbnail to pause and inspect it. Use **Show attachment points** to check the yellow ground anchor and teal weapon markers. Poses share one scale, based on a typical height of 40 pixels. This keeps crouches short and leaves room for sword trails.
