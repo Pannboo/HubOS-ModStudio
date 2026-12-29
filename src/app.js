@@ -2,6 +2,7 @@ import kestrelExample from '../examples/lumen-kestrel.hubos.json';
 import './style.css';
 import { characterBuilder } from './character-builder.js';
 import { openModZip, modZip } from './mod-zip.js';
+import { overworldWizard, testOverworld } from './overworld-wizard.js';
 import { practice } from './practice.js';
 import { designForm } from './form-designer.js';
 import { buildPlaytest, desktopControls } from './playtest.js';
@@ -112,6 +113,7 @@ function tutorial() {
   const block=element('div',undefined,'kit-tutorial');
   const steps=[
     ['artwork','Check the poses','Open Draw battle sprite sheet. Pick Shoot and turn on Trace pose template. Add a layer and draw. Choose Apply artwork to keep your edits.'],
+    ['artwork','Try walking','Under Overworld sprite sheet, open Walking test map. Use the Overworld wizard to change the face, size or colours.'],
     ['moves','Make an attack','Select a diagram for Charged shot. Set damage and choose what happens after the move. Try a retreat with an explosive shot.'],
     ['moves','Try a transformation','Expand a form or add a menu form. Give it a name and choose Design transformation to style its poses. Battle forms also have an activation trigger.'],
     ['moves','Test your moves','Open Practice battle. Click a blue panel to move the target, try Charged shot, then switch forms and try again.'],
@@ -122,7 +124,7 @@ function tutorial() {
   function go(i) { lesson=i;switchTab(steps[i][0]); }
   if (lesson) row.append(button('Previous tip',()=>go(lesson-1)));
   if (tab!==activeTab) row.append(button('Open '+tabs[tab],()=>go(lesson)));
-  if (lesson===3) row.append(button('Start practice',tryPractice));
+  if (lesson===4) row.append(button('Start practice',tryPractice));
   if (lesson<steps.length-1) row.append(button('Next tip',()=>go(lesson+1),'primary'));
   row.append(button(lesson===steps.length-1?'Finish tutorial':'End tutorial',()=>{lesson=-1;render();},'text-button'));
   block.append(element('strong',(lesson+1)+' / '+steps.length+' · '+title),element('p',tip),row);
@@ -524,9 +526,10 @@ function renderArtwork(content) {
       if (importSheet) importSheet.disabled = true;
       if (mixer) mixer.disabled = true;
       try {
-        await openSpriteWorkshop(owner, slot, ({ asset: edited, animation, extras, state, warnings }) => {
+        await openSpriteWorkshop(owner, slot, ({ asset: edited, animation, extras, extraAnimations, state, warnings }) => {
           if (project !== owner) return;
           Object.assign(project.assets, extras, { [slot.key]: edited });
+          Object.assign(project.animations, extraAnimations);
           if (slot.animated) project.animations[slot.key] = animation;
           touch();
           selectArtwork(slot.key);
@@ -549,6 +552,24 @@ function renderArtwork(content) {
     const workshop = button('Draw ' + slot.label.toLowerCase(), () => editArt(''), 'primary');
     const importSheet = slot.key === 'battle' && button('Smart Sprite Sheet Importer', () => editArt('import'), 'primary');
     const mixer = ['battle', 'overworld', 'enemy'].includes(slot.key) && button('Sprite Mixer', () => editArt('mix'), 'primary');
+    if (slot.key === 'overworld' && player) {
+      details.append(element('small', 'Build eight views from one drawing or try walking with your current artwork.'));
+      controls.append(button('Overworld wizard', () => {
+        const owner = project;
+        overworldWizard(owner, ({ asset, animation }) => {
+          if (project !== owner) return;
+          owner.assets.overworld = asset;
+          owner.animations.overworld = animation;
+          touch();
+          selectArtwork('overworld');
+          selectedState = 'WALK_D';
+          renderContent();
+          renderPreview();
+          announce('Overworld applied. Save your project to keep the new layers.');
+        });
+      }, 'primary'));
+      if (asset) controls.append(button('Walking test map', () => testOverworld(project).catch(reportFailure)));
+    }
     if (importSheet) {
       details.append(element('small', 'Have a sheet with several moves? Smart import finds the frames, clears a plain background and fits your Navi to the battlefield.'));
       controls.append(importSheet);

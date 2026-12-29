@@ -1,4 +1,4 @@
-import { defaults, frameCanvas, mannequin, poseFor, rigDrawing, timings } from './pose-kit.js';
+import { defaults, frameCanvas, mannequin, overworldFromIdle, poseFor, rigDrawing, timings } from './pose-kit.js';
 import { animationIssues, battleStates, parseAnimation } from './animation.js';
 import { acceptedImages, loadRaster } from './image-import.js';
 import { openSheetPicker } from './sheet-picker.js';
@@ -1043,16 +1043,29 @@ frame w="${sheet?.canvas.width ?? w}" h="${sheet?.canvas.height ?? h}" duration=
       const asset = artAsset(canvas, slot.key + '-workshop.png');
       asset.studio = encodeLayers(finished, layers, palette);
       const derived = {};
+      const extraAnimations = {};
       if (!extras.wrapper.hidden && extras.input.checked && idle) {
         for (const key of ['overworld', 'mug', 'preview']) {
           if (project.assets[key]) continue;
           const image = imageCanvas(idle.w, idle.h);
           paintPose(image.getContext('2d'), idle);
+          if (key === 'overworld') {
+            const pixels = image.getContext('2d').getImageData(0, 0, idle.w, idle.h).data;
+            // A few marks on an unfinished drawing still work as a placeholder.
+            let visible = 0;
+            for (let i = 3; i < pixels.length && visible < 8; i += 4) if (pixels[i] >= 32) visible++;
+            if (visible >= 8) {
+              const walk = overworldFromIdle({ ...idle, pixels });
+              derived.overworld = walk.asset;
+              extraAnimations.overworld = walk.animation;
+              continue;
+            }
+          }
           derived[key] = artAsset(image, key + '-from-idle.png');
         }
       }
       dialog.close();
-      apply({ asset, animation: packed.animation, extras: derived, state, warnings });
+      apply({ asset, animation: packed.animation, extras: derived, extraAnimations, state, warnings });
     } catch (error) {
       message(error.message, true);
     }

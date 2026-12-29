@@ -54,8 +54,10 @@ game = 'hub_os' + suffix
 2. Click Animate a drawing. Choose a full-body image or the built-in character.
    Line up the guides, try equipment, and choose powers and forms. Click
    Create animated Navi and follow the tips. Practice battle works offline.
-   Import mod ZIP can open Kestrel and Ruby Pixel. Keep editable project
-   backups for layers.
+   Import mod ZIP can open Kestrel, Ruby Pixel and Nova. Keep editable
+   project backups for layers. To try walking, open Artwork and look for
+   Overworld sprite sheet. Use Walking test map to move with WASD or the pad.
+   Use Overworld wizard to make eight views from a drawing or a battle pose.
    Have a sprite sheet? Open Artwork and choose Smart Sprite Sheet Importer.
    Check the suggested moves and click Import into Workshop, then Apply artwork.
 3. To test, get HubOS from https://github.com/Hub-OS/Hub-OS/releases/latest

@@ -2,7 +2,7 @@
 
 Make a playable Navi, battle chip, augment, encounter, status, battle panel, menu background, shared library or mod pack. Use the desktop app to run practice battles, or use the standalone browser edition for editing and exports. Both keep your work on your device.
 
-## Animate one drawing in v0.4.0
+## Animate one drawing
 
 1. Choose **Animate a drawing**. Give your Navi a name. Use the built-in character or a PNG, JPEG or WebP up to 2048 × 2048 pixels and 4 MiB. A full body with separate arms, visible feet and a transparent or plain background works best.
 2. Pick one pose if the image is a sheet. Use **Mirror drawing** to face right. Try **48 px** and **Pixel art** first. Use **Edit drawing with pixel tools** to clean up edges or draw over the built-in character. Keep a separate copy of your original drawing.
@@ -10,7 +10,19 @@ Make a playable Navi, battle chip, augment, encounter, status, battle panel, men
 4. Mix helmets, hair, armour and weapons. Use **Preview motion** to inspect each animation and click a thumbnail to pause. Reduce movement strength for a narrower stance. Choose an element, a charged attack and up to eight forms, then click **Try practice battle**.
 5. **Create animated Navi** saves a new project. Follow **Next tip** to edit its artwork, moves, forms and export. Use **Guided tutorial** to return to the tips later.
 
-The builder moves cutout parts around estimated joints. It creates idle, movement, shooting, swing, throwing and hit poses with attachment points, a selection picture, idle and talking portraits, and all 24 overworld states. Walking and running reuse the available view with left-facing flips and different timings. Hidden angles, crossed arms, capes and faces can need manual edits. In **Artwork → Draw battle sprite sheet**, edit the Body, Equipment and Effects layers. **Trace pose template** shows a reference over the canvas that stays out of exports. The generated frames are editable. Changing the original joint layout requires a new build from your drawing.
+The builder moves cutout parts around estimated joints. It creates idle, movement, shooting, swing, throwing and hit poses with attachment points, a selection picture, idle and talking portraits, and all 24 overworld states. New Navis get a small walking character with eight views, separate strides for walking and running, and a breathing idle. Hidden angles, crossed arms, capes and faces can need manual edits. In **Artwork → Draw battle sprite sheet**, edit the Body, Equipment and Effects layers. **Trace pose template** shows a reference over the canvas that stays out of exports. The generated frames are editable. Changing the original joint layout requires a new build from your drawing.
+
+### Make an overworld character
+
+Open a Navi and choose **Artwork → Overworld sprite sheet → Overworld wizard**. No Lua or extra downloads are required.
+
+1. Choose **Battle idle**, the current down-facing pose, a practice character or **Upload a drawing**. Use one full-body PNG, JPEG or WebP with a transparent or plain background. A front view works best. Place the mint guide just below the chin. If a plain colour disappears from your drawing, uncheck **Remove plain background**.
+2. Select **Generate angles**. Compare the eight views, then switch between Stand, Walk and Run. Adjust the size and colours. The Studio projects the face onto a rounded head and builds a small articulated suit in the drawing’s colours. It estimates the sides and back. A side-facing source can look better with **Add a visor**. Exact clothing, hair, capes and hidden details can need pixel edits.
+3. Select **Try walking**. Move with WASD, the arrow keys or the on-screen pad. Hold Shift or toggle **Run**. Try two directions together, then stop and check the landing and facing direction. The centre button resets your position.
+4. Choose **Apply overworld** and **Save project**. Replacing existing overworld art also replaces its layers and timing. Download an editable backup first if you want to keep both versions. Cancel leaves the project unchanged. Your battle art, forms and scripts stay intact.
+5. Use **Draw overworld sprite sheet** to refine individual frames on the **Head** and **Suit and boots** layers. **Walking test map** previews the current sheet without regenerating anything. This is a Studio simulation. Test the exported mod in a Hub to check actual game movement.
+
+For a finished multi-pose sheet, use **Sprite Mixer** or import its PNG and matching animation directly. Opening an older project keeps the original overworld until you choose to replace it.
 
 ### Design and test moves
 
@@ -22,7 +34,7 @@ Open a form and choose **Design transformation** to compare a tinted copy agains
 
 ### Open a mod ZIP
 
-**Import mod ZIP** opens a separate copy retaining the package ID. Change the ID before installing alongside the original. ZIP exports from v0.4.0 carry a small `studio-settings.json` file to recover guided settings. The ZIP includes flattened art. Use **Download editable project** for layers. The published v0.3.0 Kestrel and Ruby Pixel ZIPs also open with guided attacks.
+**Import mod ZIP** opens a separate copy retaining the package ID. Change the ID before installing alongside the original. ZIP exports from v0.4.0 onwards carry a small `studio-settings.json` file to recover guided settings. The ZIP includes flattened art. Use **Download editable project** for layers. The published v0.3.0 Kestrel and Ruby Pixel ZIPs also open with guided attacks.
 
 Standard older Navi and chip layouts may open with their original script under **Advanced Lua**. The importer does not execute scripts. Only install or test mods you trust. Custom file layouts, edited settings, extra unsupported files and some older packages cannot be reconstructed. Import one package at a time, with at most 128 entries, 4 MiB per file and 48 MiB total.
 
@@ -138,7 +150,7 @@ The easiest starting point is **Try a Navi starter → Artwork → Draw battle s
 2. Change the silhouette in **Idle** with Pencil, Eraser and Fill. Use **Load tracing image** to put your own sketch behind the grid, or **Import image into frame** to bring in a pose you have already drawn. The tracing reference stays in the editor.
 3. **Copy pose** and **Paste pose** between states, then change a small detail. For example, extend a hand in Shoot or tilt the head in Hit reaction. Use **Show previous pose**, **Duplicate frame**, and **Play animation** to check the movement. The pixel canvas also supports arrow keys and Space.
 4. Use **Place anchor** to keep the feet in the same spot between frames. Set the attachment point on Shoot, Throw and weapon poses so HubOS knows where to put the buster or other effects. Core attack and movement states have game-controlled timing.
-5. Click **Apply artwork**, then **Save project**. The workshop assembles the PNG and HubOS animation file. When starting blank, draw Idle first. The workshop can use it as a placeholder for undrawn poses and missing overworld, mugshot and selection artwork. Replace the placeholders as you go.
+5. Click **Apply artwork**, then **Save project**. The workshop assembles the PNG and HubOS animation file. When starting blank, draw Idle first. The workshop can use it to fill undrawn poses and make missing overworld, mugshot and selection artwork. Replace the placeholders as you go.
 
 ### Work in layers and animate
 

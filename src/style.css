@@ -709,3 +709,19 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
   .maker-page { overflow: visible; }
   .maker-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.walk-steps, .walk-palette, .walk-pad { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:.5rem; }
+.walk-source { max-width:400px; }
+.walk-angles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.4rem; }
+.walk-angles div { text-align:center; background:#223550; border-radius:8px; padding:.4rem 0; }
+.walk-angles canvas, .walk-map { width:100%; display:block; image-rendering:pixelated; }
+.walk-map { border-radius:8px; }
+.walk-pad { width:min(100%,188px); justify-self:center; }
+.walk-pad button { font-size:1.3rem; touch-action:none; user-select:none; }
+.walk-pad button:active, .kit-controls button[aria-pressed=true] { color:var(--accent); border-color:currentColor; background:#163e55; }
+.walk-note { color:#ffe19c; font-size:.9rem; }
+@media(max-width:500px) {
+  .walk-angles { gap:.22rem; }
+  .walk-angles small { font-size:.7rem; }
+  .walk-steps { font-size:.75rem; }
+}

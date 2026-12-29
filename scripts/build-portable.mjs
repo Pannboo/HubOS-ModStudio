@@ -28,6 +28,8 @@ const bundle = {
 4. Click Create animated Navi and follow the tutorial. Import mod ZIP also opens Kestrel or Ruby Pixel.
 5. Use Artwork to draw or choose Smart Sprite Sheet Importer to import a battle sheet.
    Check the moves, then click Import into Workshop, Apply artwork and Save project.
+   For walking, go to Artwork > Overworld sprite sheet. Choose Overworld wizard to build
+   eight views, or Walking test map to try your current art. Move with WASD or the pad.
    Use Moves & forms to change powers.
 6. In Review & export, download the editable project as a backup. Use Open project file to edit it on another computer.
 7. Install into HubOS, or download the mod ZIP and follow Install from the ZIP. Restart HubOS to see your work.
