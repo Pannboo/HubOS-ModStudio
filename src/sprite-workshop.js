@@ -1,8 +1,11 @@
-import { defaults, frameCanvas, mannequin, poseFor, rigDrawing, timings } from './pose-kit.js';
+import { defaults, frameCanvas, mannequin, overworldFromIdle, poseFor, rigDrawing, timings } from './pose-kit.js';
 import { animationIssues, battleStates, parseAnimation } from './animation.js';
 import { acceptedImages, loadRaster } from './image-import.js';
 import { openSheetPicker } from './sheet-picker.js';
 import { openSmartImporter } from './smart-importer.js';
+import { openSpriteMaker } from './sprite-maker.js';
+import { openSpriteMixer } from './sprite-mixer.js';
+import { openRecolour } from './recolour-panel.js';
 import { defaultProjectile, getAnimation, readPng } from './project.js';
 import {
   colorHex, fillRegion, frameFromTemplate, hasInk, makeFrames,
@@ -105,7 +108,7 @@ function imagePicker(description, onLoad, onError) {
   return input;
 }
 
-export async function openSpriteWorkshop(project, slot, apply, smart = false) {
+export async function openSpriteWorkshop(project, slot, apply, openWith = '') {
   const still = !slot.animated;
   const projectile = slot.key === 'pulse';
   const original = project.assets[slot.key] ?? (projectile ? defaultProjectile : undefined);
@@ -612,7 +615,7 @@ frame w="${sheet?.canvas.width ?? w}" h="${sheet?.canvas.height ?? h}" duration=
     if (layers.some(layer => layer.locked)) return message('Unlock layers before replacing entire animations.', true);
     stop();
     openSmartImporter({
-      states, formStates,
+      states, formStates, openMixer: mix,
       commit(clips) {
         const updated = new Map(states);
         for (const [target, frames] of clips) {
@@ -633,7 +636,41 @@ frame w="${sheet?.canvas.width ?? w}" h="${sheet?.canvas.height ?? h}" duration=
       },
     });
   }
-  if (slot.key === 'battle') inspector.append(button('Smart Sprite Sheet Importer', smartImport, 'primary'));
+  function mix(start, manual = false) {
+    stop();
+    (manual ? openSpriteMixer : openSpriteMaker)({
+      slot: slot.key, formStates, start,
+      byHand: sheet => mix(sheet, true),
+      easy: () => mix(),
+      read: () => ({ states, layers, state }),
+      commit(made) {
+        remember();
+        ({ states, layers, state } = made);
+        active = made.index;
+        clipboard = undefined;
+        index = 0;
+        palette = [...new Set([...paletteFrom(frame(), 16), ...palette])].slice(0, 64);
+        refresh();
+        message('Mixed in new artwork. Each part has its own layer. Choose Apply artwork to keep it.');
+      },
+    });
+  }
+  function recolour() {
+    stop();
+    openRecolour({
+      states, layers, state, active, formStates,
+      commit(updated) {
+        remember();
+        states = updated;
+        palette = [...new Set([...paletteFrom(frame(), 16), ...palette])].slice(0, 64);
+        refresh();
+        message('Colours changed. Use Undo to compare, then choose Apply artwork.');
+      },
+    });
+  }
+  if (!still) inspector.append(button('Sprite Mixer', () => mix(), 'primary'));
+  inspector.append(button('Recolour and themes', recolour, 'primary'));
+  if (slot.key === 'battle') inspector.append(button('Smart Sprite Sheet Importer', smartImport));
   inspector.append(button(still ? 'Import sprite image' : 'Import image into frame', () => poseFile.click()), poseFile);
   if (!still) inspector.append(gridImport);
   inspector.append(element('h3', 'Move layer or selection'), shift, copySelection.wrapper, deselect);
@@ -684,7 +721,8 @@ frame w="${sheet?.canvas.width ?? w}" h="${sheet?.canvas.height ?? h}" duration=
   setTool(tool);
   refresh();
   dialog.showModal();
-  if (smart && slot.key === 'battle') smartImport();
+  if (openWith === 'import' && slot.key === 'battle') smartImport();
+  if (openWith === 'mix' && !still) mix();
   const observer = new ResizeObserver(renderCanvas);
   observer.observe(surface);
   dialog.addEventListener('close', () => observer.disconnect());
@@ -1005,16 +1043,29 @@ frame w="${sheet?.canvas.width ?? w}" h="${sheet?.canvas.height ?? h}" duration=
       const asset = artAsset(canvas, slot.key + '-workshop.png');
       asset.studio = encodeLayers(finished, layers, palette);
       const derived = {};
+      const extraAnimations = {};
       if (!extras.wrapper.hidden && extras.input.checked && idle) {
         for (const key of ['overworld', 'mug', 'preview']) {
           if (project.assets[key]) continue;
           const image = imageCanvas(idle.w, idle.h);
           paintPose(image.getContext('2d'), idle);
+          if (key === 'overworld') {
+            const pixels = image.getContext('2d').getImageData(0, 0, idle.w, idle.h).data;
+            // A few marks on an unfinished drawing still work as a placeholder.
+            let visible = 0;
+            for (let i = 3; i < pixels.length && visible < 8; i += 4) if (pixels[i] >= 32) visible++;
+            if (visible >= 8) {
+              const walk = overworldFromIdle({ ...idle, pixels });
+              derived.overworld = walk.asset;
+              extraAnimations.overworld = walk.animation;
+              continue;
+            }
+          }
           derived[key] = artAsset(image, key + '-from-idle.png');
         }
       }
       dialog.close();
-      apply({ asset, animation: packed.animation, extras: derived, state, warnings });
+      apply({ asset, animation: packed.animation, extras: derived, extraAnimations, state, warnings });
     } catch (error) {
       message(error.message, true);
     }

@@ -2,8 +2,11 @@ import { maxAssetBytes, pngPrefix, readPng } from './project.js';
 
 export const acceptedImages = '.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp';
 
-export async function loadRaster(file) {
-  if (file.size > maxAssetBytes) throw new Error('Choose a PNG, JPEG or WebP smaller than 4 MiB.');
+const artLimits = { bytes: maxAssetBytes, side: 2048, pixels: 2048 * 2048 };
+
+// Project artwork has HubOS limits. A sheet that is only cut up can be larger.
+export async function loadRaster(file, limits = artLimits) {
+  if (file.size > limits.bytes) throw new Error('Choose a PNG, JPEG or WebP smaller than ' + limits.bytes / 1024 / 1024 + ' MiB.');
   const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   const signature = String.fromCharCode(...header);
   let type;
@@ -17,8 +20,10 @@ export async function loadRaster(file) {
     const image = new Image();
     image.src = url;
     await image.decode().catch(() => { throw new Error('The image could not be decoded.'); });
-    if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth > 2048 || image.naturalHeight > 2048) {
-      throw new Error('Use an image up to 2048 × 2048 pixels.');
+    const { naturalWidth: w, naturalHeight: h } = image;
+    if (!w || !h || w > limits.side || h > limits.side || w * h > limits.pixels) {
+      throw new Error('Use an image up to ' + limits.side + ' × ' + limits.side + ' pixels' +
+        (limits.pixels < limits.side ** 2 ? ' and ' + limits.pixels / 1024 / 1024 + ' megapixels.' : '.'));
     }
     const canvas = document.createElement('canvas');
     canvas.width = image.naturalWidth;

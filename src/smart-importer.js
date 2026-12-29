@@ -2,6 +2,7 @@ import { acceptedImages, loadRaster } from './image-import.js';
 import { backgroundKey, detectRows, fitRows, poseBounds, prepareClip, removeBackground, suggestedOrder, typicalHeight } from './smart-sheet.js';
 import { colorHex, poseLabel, rgba } from './sprite-frames.js';
 import { battleStates } from './animation.js';
+import { keepSheet, readSheet } from './sprite-library.js';
 import { button, element } from './ui.js';
 
 function field(title, control) {
@@ -134,7 +135,7 @@ function compareResizing(image, rows, clips, height, style, apply) {
   dialog.addEventListener('close', () => observer.disconnect());
 }
 
-export function openSmartImporter({ states, formStates, commit }) {
+export function openSmartImporter({ states, formStates, openMixer, commit }) {
   const dialog = element('dialog', undefined, 'smart-importer');
   dialog.setAttribute('aria-labelledby', 'smart-title');
   const title = element('h2', 'Smart Sprite Sheet Importer');
@@ -147,7 +148,7 @@ export function openSmartImporter({ states, formStates, commit }) {
   head.append(title, file, choose);
   const drop = element('div', undefined, 'smart-drop');
   drop.append(element('h2', 'Drop your battle sheet here'),
-    element('p', 'Use a PNG, JPEG or WebP up to 2048 × 2048 pixels and 4 MiB. Leave a gap between poses.'),
+    element('p', 'Use a PNG, JPEG or WebP up to 2048 × 2048 pixels and 4 MiB. Leave a gap between poses. Larger game sheets open in the Sprite Mixer.'),
     element('p', 'We’ll find the sprites, remove a plain background and suggest a move for each row. You can change every choice.', 'muted'));
   const body = element('div', undefined, 'smart-body');
   body.hidden = true;
@@ -374,6 +375,16 @@ export function openSmartImporter({ states, formStates, commit }) {
     lastGood = clips = [];
     message('Reading the sheet…');
     try {
+      // Ripped game sheets have outlined boxes, too many poses for this view,
+      // or a larger size. The mixer reads those at their original scale.
+      const game = await readSheet(upload).catch(() => null);
+      if (request !== loading || !dialog.open) return;
+      const { width, height } = game?.image ?? {};
+      if (game && (game.boxed || width > 2048 || height > 2048 || upload.size > 4 * 1024 * 1024 || game.background !== null && game.count > 128)) {
+        dialog.close();
+        openMixer(keepSheet(upload.name, game));
+        return;
+      }
       const { canvas } = await loadRaster(upload);
       if (request !== loading || !dialog.open) return;
       source = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);

@@ -1,4 +1,5 @@
-import { battleStates, mugStates, overworldStates } from './animation.js';
+import { generateWalker, walkerLayers, walkerSource } from './overworld.js';
+import { battleStates, mugStates } from './animation.js';
 import { packFrames, rgba } from './sprite-frames.js';
 import { newLayer, encodeLayers, redraw } from './sprite-layers.js';
 import { fitRows, poseBounds, removeBackground } from './smart-sheet.js';
@@ -357,6 +358,10 @@ export function frameCanvas(pose) {
   return stamp(canvas(pose.w, pose.h), pose.pixels);
 }
 
+export function overworldFromIdle(idle) {
+  return atlas(generateWalker(walkerSource(idle)), 'overworld', walkerLayers);
+}
+
 function portraits(project, states) {
   const idle = states.get('CHARACTER_IDLE')[0];
   const bounds = poseBounds(idle);
@@ -399,47 +404,12 @@ function portraits(project, states) {
       }),
     );
   }
-  const walk = new Map();
-  for (const name of overworldStates) {
-    const standing = name.startsWith('IDLE');
-    const clips = states.get(standing ? 'CHARACTER_IDLE' : 'CHARACTER_MOVE');
-    walk.set(
-      name,
-      clips.map((pose) => {
-        const c = canvas(48, 46);
-        const half = Math.max(32, Math.ceil((pose.originy + 4) * 0.54), Math.ceil((pose.w - 62) / 2) + 10);
-        c.getContext('2d').drawImage(
-          frameCanvas(pose),
-          pose.originx - half,
-          pose.originy - Math.floor(half * 1.75),
-          half * 2,
-          Math.round(half * 1.875),
-          0,
-          0,
-          48,
-          45,
-        );
-        return {
-          w: 48,
-          h: 46,
-          originx: 24,
-          originy: 42,
-          flipX: name.endsWith('L'),
-          ticks: standing ? pose.ticks : name.startsWith('RUN') ? 4 : 8,
-          points: new Map(),
-          pixels: pixels(c),
-        };
-      }),
-    );
-  }
-  for (const [slot, clips] of [
-    ['overworld', walk],
-    ['mug', mug],
-  ]) {
-    const { asset, animation } = atlas(clips, slot);
-    project.assets[slot] = asset;
-    project.animations[slot] = animation;
-  }
+  const portrait = atlas(mug, 'mug');
+  project.assets.mug = portrait.asset;
+  project.animations.mug = portrait.animation;
+  const walk = overworldFromIdle(idle);
+  project.assets.overworld = walk.asset;
+  project.animations.overworld = walk.animation;
 }
 
 export function createNavi(source, settings, key, name, element, attack, count) {
