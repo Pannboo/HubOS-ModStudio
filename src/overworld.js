@@ -44,20 +44,25 @@ export function walkerSource(pose, chin = 43) {
   }
   const shell = dominant(pose, head, '#5867cf');
   const suit = dominant(pose, { ...box, y: box.y + h, h: box.h - h }, '#36528b');
-  return { pose, box, head, shell, suit, light: '#70f7e1' };
+  const headPercent = clamp(round((100 * h) / box.h), 24, 48);
+  return { pose, box, head, headPercent, shell, suit, light: '#70f7e1' };
 }
 
 // Each row of the head wraps around an elliptical cross-section. Rotate its
 // surface normal back into character space to choose face texture or rear armour.
-function turnHead(src, sin, cos, height, visor) {
+function turnHead(src, sin, cos, height, visor, profile) {
   const { pose, head } = src;
   const shell = rgba(src.shell),
     light = rgba(src.light);
   const dark = shade(shell, 0.59),
     bright = shade(shell, 1.34);
-  const radius = clamp(round((height * head.w) / head.h / 2), 6, 12);
+  // Reserve the outer pixel on both sides for the outline. A side view
+  // includes the depth of the helmet, which should narrow when facing us.
+  const aspect = head.w / head.h;
+  const breadth = profile ? Math.min(aspect, 1.04) : aspect;
+  const ratio = profile ? breadth + (aspect - breadth) * sin * sin : aspect * (1 - 0.18 * Math.abs(sin));
+  const width = clamp(round(((height + 2) * ratio - 3) / 2), 2, 12);
   const dots = [];
-  const width = round(radius * (1 - 0.18 * Math.abs(sin)));
   const sample = (u, v) => {
     const sx = head.x + clamp(Math.floor((u + 1) * 0.5 * head.w), 0, head.w - 1);
     const sy = head.y + Math.floor(v * head.h);
@@ -75,13 +80,23 @@ function turnHead(src, sin, cos, height, visor) {
       const depth = Math.sqrt(1 - u * u);
       const side = u * cos - depth * sin,
         front = depth * cos + u * sin;
+      // A profile already contains the side silhouette. Mirror it for the
+      // opposite direction and bring the leading half forward on turns.
+      if (profile && cos > -0.1) {
+        if (cos > 0.1 && Math.abs(u) > contour) continue;
+        const along = u * Math.sign(sin);
+        const facing = cos === 1 ? 0.8 - 1.1 * Math.abs(u) : cos > 0.1 ? 0.88 - Math.abs(along - 0.58) * 1.12 : along;
+        const pixel = sample(facing * profile, v);
+        if (pixel) dots.push([x, y, pixel]);
+        if (pixel || cos < 0.1) continue;
+      }
       const local = Math.asin(u) - yaw;
-      const face = !visor && cos > -0.1 && Math.abs(local) < 1.54 && sample(Math.sin(local), v);
+      const face = !profile && !visor && cos > -0.1 && Math.abs(local) < 1.54 && sample(Math.sin(local), v);
       if (face && (cos === 1 || Math.abs(u) < contour + 0.09)) {
         dots.push([x, y, face]);
         continue;
       }
-      if (Math.abs(u) > contour || (!visor && cos === 1)) continue;
+      if (Math.abs(u) > contour || (!profile && !visor && cos === 1)) continue;
       let colour = v > 0.78 || u > 0.65 ? dark : v < 0.23 && u < 0.5 ? bright : shell;
       if (front < -0.4 && v > 0.38 && v < 0.7 && Math.abs(side) < 0.4) {
         colour = v < 0.5 ? ink : v < 0.59 ? light : dark;
@@ -94,7 +109,7 @@ function turnHead(src, sin, cos, height, visor) {
   }
   // Keep outer hair / helmet decorations attached to their respective sides.
   // A side-on view hides the far decoration behind the head.
-  if (!visor && cos !== 1) {
+  if (!visor && cos !== 1 && (!profile || cos < -0.1)) {
     for (const sign of [-1, 1]) {
       if (sign * sin > 0.1) continue;
       for (let i = 0; i < 4; i++)
@@ -134,12 +149,15 @@ function painter(pixels, w, h) {
   return { dot, disk, link };
 }
 
-function view(src, direction, { size, visor }) {
+function view(src, direction, { size, visor, facing, headPercent }) {
   const angle = (directions.indexOf(direction) * Math.PI) / 4;
   const sin = Math.sin(angle),
     cos = Math.cos(angle);
-  const headHeight = round(size * 0.46);
-  const texture = turnHead(src, sin, cos, headHeight, visor);
+  // Head size includes the outline. Keep the crown and feet fixed,
+  // and distribute the remaining height between torso and legs.
+  const headHeight = Math.max(6, round((size * clamp(headPercent, 24, 48)) / 100) - 2);
+  const profile = !visor && (facing === 'right' ? 1 : facing === 'left' ? -1 : 0);
+  const texture = turnHead(src, sin, cos, headHeight, visor, profile);
   const shell = rgba(src.shell),
     suit = rgba(src.suit),
     light = rgba(src.light);
@@ -159,7 +177,8 @@ function view(src, direction, { size, visor }) {
     const bob = idle ? i : round(Math.abs(Math.sin(phase)) * (run ? 2 : 1));
     const lean = run ? 3 : idle ? 0 : 1;
     const chest = size - headHeight - 2 + bob;
-    const hips = round(chest * 0.52);
+    const hips = round(chest * 0.56);
+    const armLength = round(chest * 0.43);
     const w = 45,
       h = 46,
       cels = [0, 1].map(() => new Uint8ClampedArray(w * h * 4));
@@ -170,11 +189,12 @@ function view(src, direction, { size, visor }) {
       // Keep the planted foot moving back at a steady rate. Lift the other
       // foot as it swings forward, then exchange roles at half a cycle.
       const step = (i + (sign > 0 ? 0 : 4)) % 8;
-      const reach = idle ? sign * 1.5 : stride * (step <= 4 ? 1 - step / 2 : -Math.cos((step * Math.PI) / 4));
+      const reach = idle ? sign * size * 0.08 : stride * (step <= 4 ? 1 - step / 2 : -Math.cos((step * Math.PI) / 4));
       const lift = idle ? 0 : Math.max(0, -sign * Math.sin(phase)) * (run ? 4 : 2);
       const hip = project(sign * 2, 0, hips);
-      const foot = project(sign * 3, reach, 2 + lift);
-      const toe = project(sign * 3, reach + 2, 2 + lift);
+      const stance = idle ? 4 : 3;
+      const foot = project(sign * stance, reach, 2 + lift);
+      const toe = project(sign * stance, reach + 2, 2 + lift);
       const knee = project(sign * 3, reach * 0.55 + lift * 0.7, hips * 0.55 + lift * 0.5);
       legs.push({
         depth: foot.depth,
@@ -188,7 +208,7 @@ function view(src, direction, { size, visor }) {
         },
       });
       const shoulder = project(sign * 5, lean, chest - 1);
-      const hand = project(sign * 6, lean - reach * 0.85, chest - 7 + Math.abs(reach) * 0.45);
+      const hand = project(sign * 6, lean - reach * 0.85, chest - armLength + Math.abs(reach) * 0.45);
       arms.push({
         depth: shoulder.depth,
         draw() {
@@ -204,8 +224,9 @@ function view(src, direction, { size, visor }) {
     }
     legs.sort((a, b) => a.depth - b.depth).forEach((part) => part.draw());
     arms.filter((arm) => arm.depth < -0.1).forEach((arm) => arm.draw());
-    body.link(project(0, 0, hips), project(0, lean, chest), 4, suit);
-    const badge = project(0, lean + (cos > 0 ? 3 : -3), chest - 3);
+    body.link(project(0, 0, hips), project(0, lean, chest), 3, suit);
+    body.link(project(0, lean * 0.6, chest - 4), project(0, lean, chest - 1), 4, suit);
+    const badge = project(0, lean + (cos > 0 ? 3 : -3), chest - round(armLength * 0.36));
     if (Math.abs(cos) > 0.1) {
       body.disk(badge.x, badge.y, 2, 2, ink);
       body.disk(badge.x, badge.y, cos > 0 ? 1 : 0, 1, light);
@@ -216,13 +237,15 @@ function view(src, direction, { size, visor }) {
     const anchor = project(0, lean, chest + headHeight);
     for (const [x, y] of texture) head.disk(anchor.x + x, anchor.y + y, 1, 1, ink);
     for (const [x, y, c] of texture) head.dot(anchor.x + x, anchor.y + y, c);
-    if (Math.abs(sin) > 0.1) {
-      const x = anchor.x - Math.sign(sin) * (Math.abs(cos) > 0.1 ? 5 : 2);
+    if (Math.abs(sin) > 0.1 && (!profile || cos < -0.1)) {
+      const radius = clamp(round(headHeight * 0.19), 1, 3);
+      const offset = round(headHeight * (Math.abs(cos) > 0.1 ? 0.29 : 0.12));
+      const x = anchor.x - Math.sign(sin) * offset;
       const y = anchor.y + round(headHeight * 0.65);
-      head.disk(x, y, 3, 3, ink);
-      head.disk(x, y, 2, 2, shade(shell, 0.62));
-      head.disk(x, y, 1, 1, light);
-      head.dot(x, y - 1, white);
+      head.disk(x, y, radius, radius, ink);
+      head.disk(x, y, radius - 1, radius - 1, shade(shell, 0.62));
+      head.disk(x, y, Math.max(0, radius - 2), Math.max(0, radius - 2), light);
+      if (radius > 1) head.dot(x, y - 1, white);
     }
     return redraw(
       { w, h, originx: 22, originy: 42, ticks: idle ? 24 : run ? 3 : 5, points: new Map(), cels },
@@ -231,8 +254,8 @@ function view(src, direction, { size, visor }) {
   };
 }
 
-export function generateWalker(src, { size = 34, visor = false } = {}) {
-  const views = new Map(directions.map((dir) => [dir, view(src, dir, { size, visor })]));
+export function generateWalker(src, { size = 34, visor = false, facing = 'front', headPercent = src.headPercent } = {}) {
+  const views = new Map(directions.map((dir) => [dir, view(src, dir, { size, visor, facing, headPercent })]));
   return new Map(
     overworldStates.map((name) => {
       const [action, dir] = name.split('_');

@@ -1042,6 +1042,7 @@ frame w="${sheet?.canvas.width ?? w}" h="${sheet?.canvas.height ?? h}" duration=
       for (const sprite of packed.sprites) putPixels(ctx, sprite, sprite.x, sprite.y);
       const asset = artAsset(canvas, slot.key + '-workshop.png');
       asset.studio = encodeLayers(finished, layers, palette);
+      if (slot.key === 'overworld' && original?.studio?.rig) asset.studio.rig = original.studio.rig;
       const derived = {};
       const extraAnimations = {};
       if (!extras.wrapper.hidden && extras.input.checked && idle) {

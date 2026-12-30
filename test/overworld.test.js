@@ -1,10 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { animationIssues, overworldStates, parseAnimation } from '../src/animation.js';
+import {
+  animationIssues,
+  animationTemplate,
+  overworldStates,
+  parseAnimation,
+  singleOverworldPose,
+  stillWarning,
+} from '../src/animation.js';
 import { directions, generateWalker, walkerLayers, walkerSource } from '../src/overworld.js';
 import { makeFrames, packFrames } from '../src/sprite-frames.js';
 import { encodeLayers, openLayers } from '../src/sprite-layers.js';
-import { poseBounds } from '../src/smart-sheet.js';
+import { poseBounds, trimStrayPixels } from '../src/smart-sheet.js';
 import { animationFrame, moveWalker } from '../src/walking-map.js';
 
 function drawing() {
@@ -102,4 +109,76 @@ test('walking map normalises diagonals, runs faster and stops at the edge facing
   const frames = [{ ticks: 5 }, { ticks: 3 }];
   assert.equal(animationFrame(frames, 5), frames[1]);
   assert.equal(animationFrame(frames, 8), frames[0]);
+});
+
+test('a full set of 24 static frames warns without rejecting an intentional still', () => {
+  const template = animationTemplate('overworld', 390, 390);
+  const parsed = parseAnimation(template);
+  assert.equal(parsed.states.size, 24);
+  assert.deepEqual(animationIssues('overworld', parsed, 390, 390), { errors: [], warnings: [stillWarning] });
+  assert.equal(singleOverworldPose(parseAnimation(template.replace('8f', '12f'))), true);
+  assert.equal(singleOverworldPose(parseAnimation(template.replace('flipx="0"', 'flipx="1"'))), false);
+  assert.equal(singleOverworldPose(parseAnimation(template.replace('x="0"', 'x="12"'))), false);
+  parsed.states.delete('WALK_D');
+  assert.equal(singleOverworldPose(parsed), false);
+  assert.ok(animationIssues('overworld', parsed, 390, 390).errors.length);
+});
+
+test('two remote marks do not distort a 390px standing pose or erase nearby details', () => {
+  const data = new Uint8ClampedArray(390 * 390 * 4);
+  const ink = (x, y) => (data[(y * 390 + x) * 4 + 3] = 255);
+  for (let y = 330; y < 379; y++) for (let x = 180; x < 214; x++) ink(x, y);
+  ink(22, 249);
+  ink(22, 250);
+  ink(176, 340);
+  const image = { data, width: 390, height: 390 };
+  const bounds = ({ data, width, height }) => poseBounds({ pixels: data, w: width, h: height });
+  const original = data.slice();
+  const cleaned = trimStrayPixels(image);
+  assert.equal(bounds(cleaned).w, 38);
+  assert.equal(bounds(cleaned).h, 49);
+  assert.equal(bounds(cleaned).area, 34 * 49 + 1);
+  assert.deepEqual(data, original);
+  assert.equal(trimStrayPixels(cleaned), cleaned);
+  // A larger detached accessory or a second pose must not be removed.
+  for (let y = 251; y < 259; y++) ink(22, y);
+  assert.equal(trimStrayPixels(image), image);
+});
+
+test('a side-facing drawing keeps the original facing and mirrors the opposite profile', () => {
+  const pose = drawing();
+  for (let y = 5; y < 13; y++) for (let x = 14; x < 20; x++) pose.pixels.set([235, 180, 15, 255], (y * pose.w + x) * 4);
+  const src = walkerSource(pose);
+  const right = generateWalker(src, { facing: 'right' });
+  const left = generateWalker(src, { facing: 'left' });
+  const head = (states, dir) => states.get('IDLE_' + dir)[0].cels[1];
+  assert.deepEqual(head(right, 'R'), head(left, 'L'));
+  assert.deepEqual(head(right, 'L'), head(left, 'R'));
+  assert.notDeepEqual(head(right, 'R'), head(right, 'L'));
+  assert.notDeepEqual(head(right, 'D'), head(right, 'U'));
+});
+
+test('the chin guide sets head proportions and resizing keeps the crown and feet aligned', () => {
+  const src = walkerSource(drawing(), 33);
+  const options = { size: 38, facing: 'right' };
+  const normal = generateWalker(src, options);
+  const small = generateWalker(src, { ...options, headPercent: 24 });
+  const large = generateWalker(src, { ...options, headPercent: 48 });
+  const head = (states, dir) => {
+    const f = states.get('IDLE_' + dir)[0];
+    return poseBounds({ ...f, pixels: f.cels[1] });
+  };
+  assert.equal(head(normal, 'R').h, 13);
+  assert.ok(head(normal, 'D').w < head(normal, 'R').w);
+  for (const dir of directions) {
+    assert.ok(head(small, dir).w < head(large, dir).w);
+    assert.ok(head(small, dir).h < head(large, dir).h);
+    assert.equal(head(small, dir).y, head(large, dir).y);
+  }
+  for (const [state, frames] of small) frames.forEach((frame, i) => {
+    const other = large.get(state)[i];
+    assert.equal(frame.originy, other.originy);
+    const bounds = poseBounds(frame), otherBounds = poseBounds(other);
+    assert.equal(bounds.y + bounds.h, otherBounds.y + otherBounds.h);
+  });
 });

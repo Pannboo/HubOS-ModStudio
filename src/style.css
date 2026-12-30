@@ -725,3 +725,16 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
   .walk-angles small { font-size:.7rem; }
   .walk-steps { font-size:.75rem; }
 }
+.joint-board {
+  justify-self:center;
+  width:auto;
+  height:auto;
+  max-height:min(48vh, 430px);
+  max-width:100%;
+  background:#223550;
+  border-radius:8px;
+  touch-action:none;
+  cursor:crosshair;
+}
+.joint-board:focus-visible { outline:2px solid var(--accent); }
+.walk-angles canvas { max-height:24vh; object-fit:contain; }

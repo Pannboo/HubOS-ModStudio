@@ -19,15 +19,16 @@ const pad = [
 const keys = { ArrowLeft: 'a', ArrowRight: 'd', ArrowUp: 'w', ArrowDown: 's', Shift: 'shift' };
 const spawn = () => ({ x: 144, y: 102, state: 'IDLE_D', elapsed: 0 });
 
-export function moveWalker(player, dx, dy, running, dt) {
+export function moveWalker(player, dx, dy, running, dt, bounds = {}) {
   const length = Math.hypot(dx, dy);
   const face = length
     ? directions[(Math.round((Math.atan2(dx, dy) * 4) / Math.PI) + 8) % 8]
     : player.state.split('_')[1];
   // One grounded step covers 8 pixels in 20 ticks or 12 pixels in 12 ticks.
   const distance = ((running ? 60 : 24) * dt) / (length || 1);
-  const x = Math.max(22, Math.min(width - 22, player.x + dx * distance));
-  const y = Math.max(46, Math.min(height - 19, player.y + dy * distance));
+  const edge = bounds.edge ?? 22;
+  const x = Math.max(edge, Math.min(width - edge, player.x + dx * distance));
+  const y = Math.max(bounds.top ?? 46, Math.min(height - 19, player.y + dy * distance));
   const state = (x === player.x && y === player.y ? 'IDLE' : running ? 'RUN' : 'WALK') + '_' + face;
   return { x, y, state, elapsed: state === player.state ? player.elapsed + dt * 60 : 0 };
 }
@@ -84,6 +85,9 @@ function plaza() {
 }
 
 export function walkingMap(dialog, panel, stage, states) {
+  const idle = states.get('IDLE_D')[0];
+  const bounds = { edge: Math.min(66, Math.max(22, idle.w / 2)), top: Math.min(82, Math.max(46, idle.originy)) };
+  const move = (...args) => moveWalker(...args, bounds);
   const screen = Object.assign(element('canvas', undefined, 'walk-map'), { width, height });
   screen.setAttribute('aria-label', 'Walking test map');
   const ctx = screen.getContext('2d'),
@@ -112,7 +116,7 @@ export function walkingMap(dialog, panel, stage, states) {
       if (centre) {
         reset();
         player = spawn();
-      } else if (!event.detail) player = moveWalker(player, dx, dy, fast, 0.08);
+      } else if (!event.detail) player = move(player, dx, dy, fast, 0.08);
     });
     arrow.setAttribute(
       'aria-label',
@@ -122,7 +126,7 @@ export function walkingMap(dialog, panel, stage, states) {
       arrow.addEventListener('pointerdown', (event) => {
         arrow.setPointerCapture(event.pointerId);
         touch = { dx, dy, id: event.pointerId };
-        player = moveWalker(player, dx, dy, fast, 0.035);
+        player = move(player, dx, dy, fast, 0.035);
       });
       arrow.addEventListener('lostpointercapture', (event) => {
         if (touch?.id === event.pointerId) touch = null;
@@ -157,7 +161,7 @@ export function walkingMap(dialog, panel, stage, states) {
   function draw(now) {
     const dx = touch?.dx ?? Number(held.has('d')) - Number(held.has('a'));
     const dy = touch?.dy ?? Number(held.has('s')) - Number(held.has('w'));
-    player = moveWalker(player, dx, dy, fast || held.has('shift'), Math.min(0.06, (now - (last ?? now)) / 1000));
+    player = move(player, dx, dy, fast || held.has('shift'), Math.min(0.06, (now - (last ?? now)) / 1000));
     last = now;
     const { state, elapsed } = player;
     const x = Math.round(player.x),

@@ -70,6 +70,45 @@ export function poseBounds({ w, h, pixels }) {
   return bounds({ width: w, data: pixels }, 0, 0, w, h);
 }
 
+// A tap far outside the character can change the crop, scale and chin guide.
+// Ignore only tiny groups beyond a wide empty strip, keeping nearby details
+// and other full poses. The original PNG and all editable layers stay intact.
+export function trimStrayPixels(image) {
+  const { width, height, data } = image;
+  const cols = new Uint32Array(width), rows = new Uint32Array(height);
+  let area = 0;
+  for (let i = 0; i < width * height; i++) {
+    if (data[4*i + 3] < 32) continue;
+    cols[i % width]++;
+    rows[Math.floor(i / width)]++;
+    area++;
+  }
+  const limit = Math.min(4, Math.floor(area / 100));
+  if (!limit) return image;
+  function margin(counts, reverse) {
+    let count = 0, previous = -1;
+    for (let i = 0; i < counts.length; i++) {
+      const value = counts[reverse ? counts.length - 1 - i : i];
+      if (!value) continue;
+      if (count && i - previous > 12) return i;
+      count += value;
+      if (count > limit) return 0;
+      previous = i;
+    }
+    return 0;
+  }
+  const left = margin(cols, false), right = width - margin(cols, true);
+  const top = margin(rows, false), bottom = height - margin(rows, true);
+  if (!left && !top && right === width && bottom === height) return image;
+  const w = right - left, h = bottom - top;
+  const out = new Uint8ClampedArray(w*h*4);
+  for (let y = 0; y < h; y++) {
+    const start = ((top+y)*width + left) * 4;
+    out.set(data.subarray(start, start + w*4), y*w*4);
+  }
+  return { data: out, width: w, height: h };
+}
+
 export function typicalHeight(rows) {
   return median(rows.flat().map(box => box.h));
 }

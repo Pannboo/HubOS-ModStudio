@@ -20,12 +20,12 @@ import { readPackageText } from './package-files.js';
 import { packageFilesEditor } from './package-files-editor.js';
 import { openSpriteWorkshop } from './sprite-workshop.js';
 import { button, element } from './ui.js';
-import { animationTemplate, parseAnimation } from './animation.js';
+import { animationTemplate, parseAnimation, stillWarning } from './animation.js';
 import { generateEnemyLua, generateLua, presets } from './lua.js';
 import { luaSyntaxError } from './lua-compiler.js';
 import {
   assetsFor, buildPackageFiles, classes, defaultProjectile, elements, entryLua, getAnimation, hitFlags,
-  inspect, installPath, maxProjectBytes, newProject, packageManifest,
+  hasStillOverworld, inspect, installPath, maxProjectBytes, newProject, packageManifest,
   readPng, shapeProject,
 } from './project.js';
 import { applyStarter, decodeImage, download, downloadImage } from './starter.js';
@@ -264,6 +264,34 @@ function renderContent() {
   content.replaceChildren();
   const renderers = { details: renderDetails, artwork: renderArtwork, moves: renderMoves, lua: renderLua, check: renderCheck };
   renderers[activeTab](content);
+  refreshOverworldNotice();
+}
+
+function refreshOverworldNotice() {
+  const content = byId('editor');
+  content.querySelector('.overworld-repair')?.remove();
+  if (!['details', 'artwork', 'check'].includes(activeTab) || !hasStillOverworld(project)) return;
+  const notice = element('div', undefined, 'kit-feature overworld-repair');
+  const help = element('div');
+  help.append(element('strong', 'Overworld movement is missing'), element('p', stillWarning +
+    ' Preview a walking version before you replace it. For a full sprite sheet, import its matching .animation file.'));
+  notice.append(help, button('Repair overworld', editOverworld, 'primary'));
+  content.prepend(notice);
+}
+
+function editOverworld() {
+  const owner = project;
+  overworldWizard(owner, ({ asset, animation }) => {
+    if (project !== owner) return;
+    owner.assets.overworld = asset;
+    owner.animations.overworld = animation;
+    touch();
+    selectArtwork('overworld');
+    selectedState = 'WALK_D';
+    renderContent();
+    renderPreview();
+    announce('Overworld applied. Save your project to keep the new layers.');
+  });
 }
 
 function field(key, label, options = {}) {
@@ -554,21 +582,8 @@ function renderArtwork(content) {
     const mixer = ['battle', 'overworld', 'enemy'].includes(slot.key) && button('Sprite Mixer', () => editArt('mix'), 'primary');
     if (slot.key === 'overworld' && player) {
       details.append(element('small', 'Build eight views from one drawing or try walking with your current artwork.'));
-      controls.append(button('Overworld wizard', () => {
-        const owner = project;
-        overworldWizard(owner, ({ asset, animation }) => {
-          if (project !== owner) return;
-          owner.assets.overworld = asset;
-          owner.animations.overworld = animation;
-          touch();
-          selectArtwork('overworld');
-          selectedState = 'WALK_D';
-          renderContent();
-          renderPreview();
-          announce('Overworld applied. Save your project to keep the new layers.');
-        });
-      }, 'primary'));
-      if (asset) controls.append(button('Walking test map', () => testOverworld(project).catch(reportFailure)));
+      controls.append(button('Overworld wizard', editOverworld, 'primary'));
+      if (asset) controls.append(button('Walking test map', () => testOverworld(project, editOverworld).catch(reportFailure)));
     }
     if (importSheet) {
       details.append(element('small', 'Have a sheet with several moves? Smart import finds the frames, clears a plain background and fits your Navi to the battlefield.'));
@@ -585,6 +600,13 @@ function renderArtwork(content) {
       const result = await importRaster(file, slot.key === 'icon' ? slot.size : undefined);
       if (project !== owner) return;
       if (owner.assets[slot.key]?.studio && !confirm('Replace the image and its editable layers?')) return;
+      // Only reset a full-image placeholder. An imported atlas may have custom coordinates.
+      if (slot.key === 'overworld' && asset && owner.animations.overworld) {
+        const { width, height } = readPng(asset.data);
+        if (owner.animations.overworld.trim() === animationTemplate('overworld', width, height).trim()) {
+          delete owner.animations.overworld;
+        }
+      }
       owner.assets[slot.key] = result;
       touch();
       selectArtwork(slot.key);
@@ -630,6 +652,7 @@ function animationControls(slot, asset) {
       delete asset.studio;
     }
     project.animations[slot.key] = text.value;
+    if (slot.key === 'overworld') refreshOverworldNotice();
     touch();
     selectArtwork(slot.key);
     renderPreview();
@@ -709,7 +732,8 @@ function renderLua(content) {
 }
 
 function renderCheck(content) {
-  const { errors, warnings } = inspect(project);
+  const { errors, warnings: allWarnings } = inspect(project);
+  const warnings = allWarnings.filter(message => !message.endsWith(stillWarning));
   if (syntaxMessage) errors.unshift(syntaxMessage);
   content.append(element('h2', 'Package checks'));
   if (project.customLua) content.append(element('p', 'Custom Lua is active. Switch it off in Advanced Lua to use the guided script.', 'muted'));
@@ -728,7 +752,7 @@ function renderCheck(content) {
     content.append(items);
   } else {
     const checks = project.kind === 'augment' ? 'Project checks passed.' : 'Metadata and artwork checks passed.';
-    content.append(element('p', checks + ' Your mod is ready to install or download.', 'check-ready'));
+    if (!hasStillOverworld(project)) content.append(element('p', checks + ' Your mod is ready to install or download.', 'check-ready'));
     const test = moreKinds[project.kind]?.tryIt ?? {
       player: 'In HubOS, select your Navi from Navi → Navis. Open Sim to test a battle. Press up from the top row of Card Select to try menu forms.',
       card: 'Find the chip in Library, then add it to your folder in Folders. Try it in Sim.',
@@ -995,6 +1019,11 @@ async function compileFiles(snapshot) {
 
 async function prepareAndDeliver(install, playtest = false) {
   if (!project || preparingPackage) return;
+  if (!playtest && hasStillOverworld(project) &&
+      !confirm(stillWarning + ' Continue with the still image? Choose Cancel to review and repair it.')) {
+    switchTab('check');
+    return;
+  }
   const snapshot = structuredClone(project);
   const startRevision = revision;
   const isCurrent = () => revision === startRevision;

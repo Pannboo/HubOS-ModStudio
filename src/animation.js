@@ -149,6 +149,20 @@ export function animationTemplate(slot, width, height, starter = false) {
   }).join('\n\n') + '\n';
 }
 
+// A single-pose template is legal in HubOS but it never animates or turns.
+// Compare the rectangles and transforms, even across a save / ZIP round trip.
+export function singleOverworldPose(parsed) {
+  const first = parsed.states.get('IDLE_D')?.[0];
+  if (parsed.errors.length || !first || first.blank) return false;
+  const keys = ['x', 'y', 'w', 'h', 'originx', 'originy', 'flipX', 'flipY'];
+  return overworldStates.every(name => {
+    const frames = parsed.states.get(name);
+    return frames?.length && frames.every(frame => !frame.blank && keys.every(key => frame[key] === first[key]));
+  });
+}
+
+export const stillWarning = 'All 24 overworld states use one picture. Your Navi will slide without turning or taking steps.';
+
 export function animationIssues(slot, parsed, width, height) {
   const errors = [...parsed.errors];
   const warnings = [];
@@ -183,5 +197,6 @@ export function animationIssues(slot, parsed, width, height) {
       if (!parsed.states.get(name)?.length) errors.push('Missing animation state ' + name + '.');
     }
   }
+  if (slot === 'overworld' && singleOverworldPose(parsed)) warnings.push(stillWarning);
   return { errors, warnings };
 }

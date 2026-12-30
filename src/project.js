@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import { animationIssues, animationTemplate, parseAnimation } from './animation.js';
+import { animationIssues, animationTemplate, parseAnimation, singleOverworldPose } from './animation.js';
 import { generateLua, generateEnemyLua, presets } from './lua.js';
 import { readPackageFiles } from './package-files.js';
 import { clientMetadata, dependencies, dependencyIds, inspectClientPackage, moreKinds, periods, usesStatus } from './client-packages.js';
@@ -81,6 +81,13 @@ export function readPng(data) {
 
 export function getAnimation(project, slot, dimensions) {
   return project.animations[slot] ?? animationTemplate(slot, dimensions.width, dimensions.height);
+}
+
+export function hasStillOverworld(project) {
+  if (project.kind !== 'player' || !project.assets.overworld) return false;
+  const text = project.animations.overworld;
+  // With no animation file getAnimation supplies the single-picture template.
+  return text == null || singleOverworldPose(parseAnimation(text));
 }
 
 export function shapeProject(input, key) {

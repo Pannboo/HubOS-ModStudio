@@ -16,13 +16,24 @@ The builder moves cutout parts around estimated joints. It creates idle, movemen
 
 Open a Navi and choose **Artwork → Overworld sprite sheet → Overworld wizard**. No Lua or extra downloads are required.
 
-1. Choose **Battle idle**, the current down-facing pose, a practice character or **Upload a drawing**. Use one full-body PNG, JPEG or WebP with a transparent or plain background. A front view works best. Place the mint guide just below the chin. If a plain colour disappears from your drawing, uncheck **Remove plain background**.
-2. Select **Generate angles**. Compare the eight views, then switch between Stand, Walk and Run. Adjust the size and colours. The Studio projects the face onto a rounded head and builds a small articulated suit in the drawing’s colours. It estimates the sides and back. A side-facing source can look better with **Add a visor**. Exact clothing, hair, capes and hidden details can need pixel edits.
-3. Select **Try walking**. Move with WASD, the arrow keys or the on-screen pad. Hold Shift or toggle **Run**. Try two directions together, then stop and check the landing and facing direction. The centre button resets your position.
-4. Choose **Apply overworld** and **Save project**. Replacing existing overworld art also replaces its layers and timing. Download an editable backup first if you want to keep both versions. Cancel leaves the project unchanged. Your battle art, forms and scripts stay intact.
-5. Use **Draw overworld sprite sheet** to refine individual frames on the **Head** and **Suit and boots** layers. **Walking test map** previews the current sheet without regenerating anything. This is a Studio simulation. Test the exported mod in a Hub to check actual game movement.
+1. Choose **Battle idle**, the current down-facing pose, a practice character or **Upload a drawing**. Use one full-body PNG, JPEG or WebP with a transparent or plain background. Uncheck **Remove plain background** if it removes an intentional colour.
+2. **Preserve original** moves parts of your drawing. Set **Drawing faces** to match the picture. Small sprites keep their pixel grid. The Studio fits large drawings within 76 × 56 pixels, enlarges drawings under eight pixels tall and shows the working size. The first standing frame in the chosen direction keeps that cleaned pose.
+3. Choose **Check joints**. Drag dots onto the head, neck, chest, hips, shoulders, elbows, hands, knees and feet. Left and right mean the sides of the picture. Select a joint and use the arrow keys on the drawing for fine adjustments. **Show separate parts** colours the areas that move together. **Reset joints** resets the selected view.
+4. Optionally choose another angle under **View to edit** and **Add drawing**. Use a full-body pose on a transparent background. The Studio fits it to the main drawing’s height. **Generate angles** labels views as Drawn, Mirrored or Estimated. Compare Stand, Walk and Run and adjust **Stride**. A single drawing cannot show hidden details. Add a front or rear view if the estimated face, hair or clothing looks wrong.
+5. Choose **Try walking**. Move with WASD, arrow keys or the on-screen pad. Hold Shift or toggle **Run**. The centre button resets your position. This simulates movement in the Studio. Check the exported mod in a Hub too.
+6. Choose **Apply overworld** and **Save project**. **Draw overworld sprite sheet** lets you refine individual frames across 11 layers. Download an editable project to keep the original cutout, angle drawings and joints. The game ZIP only contains the finished sheet and animation for this artwork. Reopening the wizard with **Saved original and joints** regenerates from the cutouts. Applying again replaces any manual frame edits, layers and timing. Keep a backup first. Cancel leaves your project unchanged.
+
+For a different look, **Classic Navi** fits the head to a new animated suit and **Chibi** starts with a larger head. Position the mint chin guide before generating angles. Adjust the face direction, head size, suit colours and height. These styles use two layers, **Head** and **Suit and boots**.
 
 For a finished multi-pose sheet, use **Sprite Mixer** or import its PNG and matching animation directly. Opening an older project keeps the original overworld until you choose to replace it.
+
+### Repair an existing overworld sprite in v0.5.1
+
+If your Navi slides without turning, open its editable project or choose **Import mod ZIP**. When all 24 states point to a single pose, choose **Repair overworld**. The wizard starts with the existing overworld drawing. It can ignore a few distant stray pixels in the preview. Uncheck that option if it hides an intentional detail.
+
+Choose **Preserve original** and match the direction to the picture, even if the original mod uses that same drawing for every direction. Check the joints and angles, try the map and confirm replacement. Save an editable project and export a new mod ZIP. Keep the original as a backup. Repair changes only the overworld artwork and its animation.
+
+For a complete sheet with many poses in one image, import its matching animation under **Artwork → Overworld sprite sheet animation** instead of treating the entire sheet as a drawing. If a still figure is intentional, you can confirm and export it unchanged.
 
 ### Design and test moves
 
